@@ -1,0 +1,2 @@
+# Keep hook scripts portable across Windows and Unix-like systems.
+.githooks/pre-commit text eol=lf

@@ -1,0 +1,50 @@
+#!/usr/bin/env sh
+# CodePilot guard: reject staged .env files and obvious secrets before commit.
+
+set -eu
+
+tmp=$(mktemp /tmp/codepilot-staged.XXXXXX)
+trap 'rm -f "$tmp" 2>/dev/null || true' 0 1 2 3 15
+
+git diff --cached --name-only --diff-filter=ACMR > "$tmp"
+
+[ -s "$tmp" ] || exit 0
+
+blocked=0
+
+while IFS= read -r file; do
+  [ -n "$file" ] || continue
+
+  base=${file##*/}
+
+  case "$base" in
+    .env|.env.*)
+      case "$base" in
+        .env.example|.env.sample|.env.template|.env.default) ;;
+        *)
+          echo "[CodePilot] Blocked env file: $file" >&2
+          blocked=1
+          ;;
+      esac
+      ;;
+  esac
+
+  # Skip the guard itself so its own sample patterns do not self-trigger.
+  case "$file" in
+    .githooks/*) continue ;;
+  esac
+
+  if git cat-file -e ":$file" 2>/dev/null; then
+    if git show ":$file" 2>/dev/null | grep -I -q -E 'sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
+      echo "[CodePilot] Blocked possible secret in: $file" >&2
+      blocked=1
+    fi
+  fi
+done < "$tmp"
+
+if [ "$blocked" -ne 0 ]; then
+  echo "" >&2
+  echo "Commit rejected. Unstage the env/secret and retry." >&2
+  echo "Use .env.example as the template; keep real values only in local .env." >&2
+  exit 1
+fi

@@ -4,15 +4,17 @@ node_modules/
 dist/
 lib/
 logs/
-.env
+
+# Environment / secrets: ignore every .env variant, keep only templates
+.env*
+!.env.example
+!.env.sample
+!.env.template
+!.env.default
 
 # misc
 .DS_Store
 .workbuddy/
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
 
 # logs
 npm-debug.log*
