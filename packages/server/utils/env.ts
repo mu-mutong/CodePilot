@@ -50,10 +50,10 @@ const BASE_URL = process.env.BASE_URL;
 
 // //  ====================== OpenAI 配置 ======================
 // //  OpenAI API Key（需从 https://platform.openai.com/account/api-keys 获取）
-// const OPENAI_API_KEY="sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+// const OPENAI_API_KEY="sk-<your-key>"
 
 // // OpenAI 组织 ID（需从 https://platform.openai.com/account/org-settings 获取）
-// const OPENAI_ORG_ID="org-xxxxxxxxxxxxxxxxxxxxxxxx"
+// const OPENAI_ORG_ID="org-<your-org-id>"
 
 if (REFRESH_TOKEN_EXPIRY === undefined) {
     throw Error("REFRESH_TOKEN_EXPIRY not set in .env");
