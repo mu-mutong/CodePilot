@@ -1,0 +1,158 @@
+/* Login Page Styles */
+.login-page {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-image:
+        radial-gradient(circle at 10% 20%, rgba(255, 209, 102, 0.1) 0%, transparent 20%),
+        radial-gradient(circle at 90% 80%, rgba(255, 140, 66, 0.1) 0%, transparent 20%);
+    padding: 24px;
+}
+
+.login-container {
+    width: 100%;
+    max-width: 1100px;
+    min-height: 650px;
+    display: flex;
+    border-radius: var(--border-radius);
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.9);
+}
+
+.login-left {
+    flex: 1;
+    background: white;
+    padding: 60px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.login-right {
+    flex: 1;
+    background: var(--gradient-primary);
+    padding: 60px;
+    color: white;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+}
+
+.login-switch-container {
+    margin-top: 30px;
+    text-align: center;
+    font-size: 14px;
+}
+
+.text-secondary {
+    color: var(--text-secondary);
+}
+
+.login-footer {
+    margin-top: auto;
+    padding-top: 40px;
+    border-top: 1px solid var(--bg-tertiary);
+    text-align: center;
+}
+
+.login-footer p {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin: 0;
+}
+
+.deco-circle {
+    position: absolute;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.brand-icon-large {
+    width: 80px;
+    height: 80px;
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 20px;
+    margin: 0 auto 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(10px);
+}
+
+.icon-large {
+    width: 40px;
+    height: 40px;
+    color: white;
+}
+
+.brand-title-large {
+    font-size: 36px;
+    margin-bottom: 20px;
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    color: white;
+}
+
+.brand-subtitle {
+    font-size: 16px;
+    opacity: 0.9;
+    max-width: 300px;
+    margin: 0 auto 40px;
+    line-height: 1.8;
+}
+
+.feature-list {
+    text-align: left;
+    max-width: 320px;
+    margin: 0 auto;
+    background: rgba(0, 0, 0, 0.1);
+    padding: 24px;
+    border-radius: 16px;
+    backdrop-filter: blur(5px);
+}
+
+.feature-item {
+    display: flex;
+    align-items: center;
+    margin-bottom: 16px;
+}
+
+.feature-item:last-child {
+    margin-bottom: 0;
+}
+
+.feature-icon {
+    width: 24px;
+    height: 24px;
+    margin-right: 12px;
+    color: white;
+}
+
+/* Home Layout (Generic) */
+.home-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px;
+    max-width: 1200px;
+    margin: 0 auto;
+    width: 100%;
+}
+
+@media (max-width: 768px) {
+    .login-container {
+        flex-direction: column;
+    }
+
+    .login-right {
+        display: none;
+    }
+
+    .login-left {
+        padding: 32px;
+    }
+}

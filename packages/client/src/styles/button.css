@@ -1,0 +1,122 @@
+/* Buttons */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 24px;
+    border-radius: var(--border-radius-sm);
+    border: none;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    text-decoration: none;
+    gap: 8px;
+    color: var(--text-primary);
+    background: transparent;
+    /* Reset default background */
+}
+
+/* Primary Button (Gradient) */
+.btn-primary {
+    background: var(--gradient-primary);
+    color: white;
+    box-shadow: var(--shadow-colored);
+}
+
+.btn-primary:hover {
+    transform: translateY(-2px) scale(1.02);
+    box-shadow: 0 12px 20px rgba(255, 140, 66, 0.3);
+}
+
+.btn-primary svg {
+    color: white;
+    /* Ensure icons are white in primary buttons */
+}
+
+/* Secondary Button */
+.btn-secondary {
+    background: white;
+    color: var(--text-primary);
+    border: 1px solid var(--bg-tertiary);
+    box-shadow: var(--shadow-soft);
+}
+
+.btn-secondary:hover {
+    background: var(--bg-secondary);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-card);
+}
+
+/* Text Button */
+.btn-text {
+    background: transparent;
+    color: var(--accent-primary);
+    padding: 8px 16px;
+    box-shadow: none;
+}
+
+.btn-text:hover {
+    background: rgba(255, 140, 66, 0.1);
+    transform: none;
+}
+
+/* Legacy Link Button (keep for compatibility if needed, but map to text button style) */
+.btn-link {
+    color: var(--accent-primary);
+    cursor: pointer;
+    background: none;
+    border: none;
+    font-size: 16px;
+    text-decoration: none;
+    font-weight: 500;
+    box-shadow: none;
+}
+
+.btn-link:hover {
+    color: var(--accent-hover);
+    text-decoration: underline;
+}
+
+/* Block Buttons */
+.btn-block {
+    width: 100%;
+}
+
+.btn-block-inline {
+    display: inline-flex;
+}
+
+.btn-block-big {
+    height: 52px;
+    font-size: 1.1rem;
+    border-radius: var(--border-radius);
+}
+
+/* State: Disabled */
+.disabled,
+.btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    pointer-events: none;
+    box-shadow: none;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+}
+
+/* Special Colors */
+.btn-color-warning {
+    background-color: rgba(255, 159, 67, 0.1);
+    color: var(--accent-primary);
+}
+
+.btn-color-warning:hover {
+    background-color: var(--accent-primary);
+    color: white;
+}
+
+.btn svg {
+    width: 18px;
+    height: 18px;
+}

@@ -1,0 +1,151 @@
+@import url("https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@300;400;500&display=swap");
+
+@import "styles/navbar.css";
+@import "styles/button.css";
+@import "styles/loader.css";
+@import "styles/home.css";
+@import "styles/admin.css";
+@import "styles/analyze.css";
+@import "styles/input.css";
+@import "styles/utility.css";
+@import "styles/documentation.css";
+@import "styles/accordion.css";
+@import "styles/main-ui.css";
+@import "styles/responses.css";
+@import "styles/responses-new.css";
+@import "styles/help-videos.css";
+
+:root {
+    /* Warm Classroom Theme Palette - Enhanced */
+    --bg-primary: #FAF8F5;
+    /* Softer warm white */
+    --bg-secondary: #F2EFE5;
+    /* Card background */
+    --bg-tertiary: #E6E2D3;
+    /* Borders/Inputs */
+
+    --text-primary: #2D3436;
+    /* Dark Charcoal */
+    --text-secondary: #636E72;
+    /* Slate Gray */
+    --text-inverse: #FFFFFF;
+
+    --accent-primary: #FF8C42;
+    /* Vibrant Orange */
+    --accent-secondary: #FFD166;
+    /* Sunny Yellow */
+    --accent-hover: #E57A33;
+
+    --success: #06D6A0;
+    /* Modern Mint Green */
+    --error: #FF7675;
+    /* Soft Red */
+    --warning: #FAB1A0;
+
+    /* Gradients */
+    --gradient-primary: linear-gradient(135deg, #FF8C42 0%, #FFD166 100%);
+    --gradient-glass: linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.7));
+    --gradient-surface: linear-gradient(180deg, #FFFFFF 0%, #FDFBF7 100%);
+
+    /* Layout */
+    --border-radius: 24px;
+    /* Increased for more modern look */
+    --border-radius-md: 16px;
+    --border-radius-sm: 8px;
+
+    /* Shadows */
+    --shadow-soft: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+    --shadow-card: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -2px rgba(0, 0, 0, 0.025);
+    --shadow-lg: 0 12px 24px rgba(45, 52, 54, 0.08), 0 6px 12px rgba(45, 52, 54, 0.04);
+    --shadow-colored: 0 8px 16px rgba(255, 140, 66, 0.2);
+
+    --font-heading: 'Poppins', sans-serif;
+    --font-body: 'Poppins', sans-serif;
+    --font-code: 'Roboto Mono', monospace;
+}
+
+body {
+    font-family: var(--font-body);
+    margin: 0;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    line-height: 1.6;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+    font-family: var(--font-heading);
+    color: var(--text-primary);
+    font-weight: 600;
+    letter-spacing: -0.5px;
+}
+
+/* Global Animations */
+@keyframes fadeInUp {
+    from {
+        opacity: 0;
+        transform: translateY(20px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes float {
+
+    0%,
+    100% {
+        transform: translateY(0);
+    }
+
+    50% {
+        transform: translateY(-10px);
+    }
+}
+
+@keyframes pulse-soft {
+    0% {
+        box-shadow: 0 0 0 0 rgba(255, 140, 66, 0.4);
+    }
+
+    70% {
+        box-shadow: 0 0 0 10px rgba(255, 140, 66, 0);
+    }
+
+    100% {
+        box-shadow: 0 0 0 0 rgba(255, 140, 66, 0);
+    }
+}
+
+.animate-fade-in {
+    animation: fadeInUp 0.6s ease-out forwards;
+}
+
+.animate-float {
+    animation: float 6s ease-in-out infinite;
+}
+
+/* Glassmorphism Utilities */
+.glass-panel {
+    background: var(--gradient-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    box-shadow: var(--shadow-lg);
+}
+
+.surface-card {
+    background: var(--gradient-surface);
+    border: 1px solid var(--bg-secondary);
+    box-shadow: var(--shadow-soft);
+    border-radius: var(--border-radius-md);
+}

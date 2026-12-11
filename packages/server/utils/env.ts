@@ -1,0 +1,117 @@
+import { config } from "dotenv";
+
+config();
+
+const dev = process.env.NODE_ENV !== "production";
+
+const MONGODB_URI = process.env.MONGODB_URI;
+const SESSION_EXPIRY = process.env.SESSION_EXPIRY;
+const REFRESH_TOKEN_EXPIRY = process.env.REFRESH_TOKEN_EXPIRY;
+const PORT_PREFIX = process.env.PORT_PREFIX;
+const REFRESH_TOKEN_SECRET = process.env.REFRESH_TOKEN_SECRET;
+const JWT_SECRET = process.env.SESSION_EXPIRY;
+const WHITELISTED_DOMAINS = process.env.WHITELISTED_DOMAINS;
+const COOKIE_SECRET = process.env.COOKIE_SECRET;
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+const OPENAI_ORG_ID = process.env.OPENAI_ORG_ID;
+const NODE_APP_INSTANCE = process.env.NODE_APP_INSTANCE;
+const BASE_URL = process.env.BASE_URL;
+
+// # ====================== 基础配置 ======================
+// // # MongoDB 连接地址（本地默认，格式：mongodb://[用户名:密码@]主机:端口/数据库名）
+// const MONGODB_URI=  "mongodb://localhost:27017/code-aid"
+
+// // 服务端口前缀（最终端口 = PORT_PREFIX + NODE_APP_INSTANCE）
+// const PORT_PREFIX=3000
+
+// //  实例编号（开发环境通常为 1，多实例部署时调整）
+// const NODE_APP_INSTANCE=1
+
+// // //  跨域白名单（开发环境允许本地前端地址，生产环境按需调整）
+// const WHITELISTED_DOMAINS = "http://localhost:5173";
+
+
+// //  ====================== 会话与令牌 ======================
+// //  会话过期时间（秒，示例：1天 = 86400）
+// const SESSION_EXPIRY=86400
+
+// //  刷新令牌过期时间（秒，示例：7天 = 7*24*3600 = 604800）
+// const REFRESH_TOKEN_EXPIRY=604800
+
+// //  刷新令牌密钥（自定义复杂字符串，至少 16 位）
+// const REFRESH_TOKEN_SECRET="your_refresh_token_secret_123abc!@#"
+
+// //  JWT 密钥（自定义复杂字符串，至少 16 位）
+// const JWT_SECRET="your_jwt_secret_456def$%^"
+
+// //  Cookie 密钥（自定义复杂字符串，至少 16 位）
+// const COOKIE_SECRET="your_cookie_secret_789ghi"
+
+
+// //  ====================== OpenAI 配置 ======================
+// //  OpenAI API Key（需从 https://platform.openai.com/account/api-keys 获取）
+// const OPENAI_API_KEY="sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+// // OpenAI 组织 ID（需从 https://platform.openai.com/account/org-settings 获取）
+// const OPENAI_ORG_ID="org-xxxxxxxxxxxxxxxxxxxxxxxx"
+
+if (REFRESH_TOKEN_EXPIRY === undefined) {
+    throw Error("REFRESH_TOKEN_EXPIRY not set in .env");
+}
+
+if (REFRESH_TOKEN_SECRET === undefined) {
+    throw Error("REFRESH_TOKEN_SECRET not set in .env");
+}
+
+if (JWT_SECRET === undefined) {
+    throw Error("JWT_SECRET not set in .env");
+}
+
+if (SESSION_EXPIRY === undefined) {
+    throw Error("SESSION_EXPIRY not set in .env");
+}
+
+if (MONGODB_URI === undefined) {
+    throw Error("MONGODB_URI not set in .env");
+}
+
+if (PORT_PREFIX === undefined) {
+    throw Error("PORT_PREFIX not set in .env");
+}
+
+if (WHITELISTED_DOMAINS === undefined) {
+    throw Error("WHITELISTED_DOMAINS not set in .env");
+}
+
+if (COOKIE_SECRET === undefined) {
+    throw Error("COOKIE_SECRET not set in .env");
+}
+
+if (OPENAI_API_KEY === undefined) {
+    throw Error("OPENAI_API_KEY not set in .env");
+}
+if (OPENAI_ORG_ID === undefined) {
+    throw Error("OPENAI_ORG_ID not set in .env");
+}
+
+if (NODE_APP_INSTANCE === undefined) {
+    throw Error("NODE_APP_INSTANCE not set in .env");
+}
+if (BASE_URL === undefined) {
+    throw Error("BASE_URL not set in .env");
+}
+export default {
+    REFRESH_TOKEN_EXPIRY,
+    REFRESH_TOKEN_SECRET,
+    JWT_SECRET,
+    SESSION_EXPIRY,
+    MONGODB_URI,
+    WHITELISTED_DOMAINS,
+    PORT_PREFIX,
+    COOKIE_SECRET,
+    OPENAI_API_KEY,
+    dev,
+    NODE_APP_INSTANCE,
+    OPENAI_ORG_ID,
+    BASE_URL,
+};

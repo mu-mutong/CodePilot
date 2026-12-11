@@ -1,0 +1,90 @@
+.analyze-data-main-container {
+    padding: 40px;
+    display: flex;
+    flex-direction: row;
+    gap: 32px;
+    max-width: 1400px;
+    margin: 0 auto;
+}
+
+.analyze-data-new-data-form {
+    padding: 24px;
+    border-radius: var(--border-radius-lg);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-card);
+    box-shadow: var(--shadow-md);
+    min-width: 320px;
+    margin-right: 0;
+}
+
+.analyze-data-new-data-form h4 {
+    margin: 0 0 16px 0;
+    color: var(--text-primary);
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+.analyze-response-container {
+    padding: 24px;
+    border-radius: var(--border-radius-lg);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-card);
+    box-shadow: var(--shadow-md);
+    flex: 1;
+}
+
+.likert-component {
+    padding: 20px;
+    border-radius: var(--border-radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-primary);
+    margin: 16px 0;
+    transition: var(--transition-base);
+}
+
+.likert-component:hover {
+    border-color: var(--accent-secondary);
+}
+
+.likert-component h4 {
+    margin: 0 0 12px 0;
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+
+.likert-options-container {
+    display: flex;
+    flex-direction: row;
+    gap: 20px;
+}
+
+.likert-options-container .likert-option {
+    margin-right: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    color: var(--text-primary);
+}
+
+.analysis-notes-textarea {
+    border-radius: var(--border-radius-md);
+    padding: 16px;
+    width: 100%;
+    box-sizing: border-box;
+    height: 120px;
+    margin: 16px 0;
+    resize: none;
+    border: 1px solid var(--border-subtle);
+    font-family: var(--font-body);
+    font-size: 14px;
+    background-color: var(--input-bg);
+    transition: var(--transition-base);
+}
+
+.analysis-notes-textarea:focus {
+    outline: none;
+    background-color: #fff;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 3px var(--accent-primary-alpha);
+}

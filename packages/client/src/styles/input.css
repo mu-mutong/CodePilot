@@ -1,0 +1,63 @@
+/* Inputs */
+.input-group {
+    margin-bottom: 20px;
+    position: relative;
+    width: 100%;
+}
+
+.input-label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    text-align: left;
+}
+
+.input-field {
+    width: 100%;
+    padding: 14px 16px;
+    border-radius: var(--border-radius-sm);
+    border: 2px solid var(--bg-tertiary);
+    background: white;
+    font-family: inherit;
+    font-size: 15px;
+    transition: all 0.2s ease;
+    box-sizing: border-box;
+    color: var(--text-primary);
+}
+
+.input-field:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 4px rgba(255, 140, 66, 0.1);
+}
+
+.input-field::placeholder {
+    color: #b2bec3;
+}
+
+/* Legacy support */
+.input {
+    width: 100%;
+    /* Was 200px */
+    display: flex;
+    align-items: center;
+    height: 48px;
+    /* Increased height */
+    padding: 4px 12px;
+    border-radius: var(--border-radius-sm);
+    border: 2px solid var(--bg-tertiary);
+    background-color: white;
+    margin-bottom: 12px;
+    font-size: 14px;
+    font-family: var(--font-body);
+    transition: box-shadow 0.2s;
+    box-sizing: border-box;
+}
+
+.input:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 4px rgba(255, 140, 66, 0.1);
+}

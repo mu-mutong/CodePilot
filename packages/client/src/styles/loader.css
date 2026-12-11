@@ -1,0 +1,21 @@
+.loader {
+    border: 5px solid var(--bg-tertiary);
+    border-top: 5px solid var(--accent-primary);
+    border-radius: 50%;
+    width: 48px;
+    height: 48px;
+    animation: spin 1s cubic-bezier(0.68, -0.55, 0.27, 1.55) infinite;
+    margin: 0 auto;
+    margin-top: 40vh;
+    box-shadow: var(--shadow-sm);
+}
+
+@keyframes spin {
+    0% {
+        transform: rotate(0deg);
+    }
+
+    100% {
+        transform: rotate(360deg);
+    }
+}
