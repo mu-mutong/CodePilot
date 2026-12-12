@@ -1,0 +1,357 @@
+# CodePilot
+
+**[中文](readme.md) | English**
+
+A programming teaching assistant for beginners learning C. Students describe in plain language where they are stuck, and the system answers through one of three fixed entries with **structured, deliberately short, follow-up-driven** responses. Every interaction is stored so it can be analysed later.
+
+It is not a code generator: it deliberately refuses to hand over a complete runnable program, and instead gives the location, the idea, a fragment and a direction, so the student finishes the work themselves.
+
+---
+
+## 1. The three entries
+
+The interface offers three parallel entries, matching three different kinds of blockage.
+
+| Entry | What the student is facing | Input | Output |
+| --- | --- | --- | --- |
+| **Concept Q&A** | One idea is not clear | A question in plain language | An explanation + an everyday analogy + a short code fragment |
+| **Code Reading** | There is code, but it does not read clearly | A block of C code + the point in question | Overall summary + block-by-block walkthrough + why this line is written this way + line-by-line comments |
+| **Error Diagnosis** | The code runs but the result is wrong, or it crashes | A block of C code + the symptom | Where the problem probably is + the error type + the direction to fix it (never the finished code) |
+
+All three entries support **in-card follow-ups**: a follow-up is grouped with its main question in the same collapsible window, and only a new question at the top starts a new round.
+
+### Interface language (Chinese / English)
+
+Both the login page and the signed-in interface carry a `中文 | EN` switch, sharing one state:
+
+- The choice is stored in `localStorage` under `codepilot-lang`, so it survives a reload or a new login; on first visit it follows the browser language (`zh…` → Chinese, otherwise English)
+- Switching changes both the **interface text** and the **language of the model's output**: the client sends `lang` in the `codex` event, and the server picks the Chinese or the English rule set, examples and follow-up suggestions accordingly. In English the body text, section titles, error badges, code comments and follow-up questions all come back in English
+- Markers (`[answer]:`, `[section]:`, `[STOP-…-STOP]` and friends) never change with the language, so the parser and the renderer are unaffected
+- Records written to `alerts` keep their category notes in Chinese so teachers can read them; the student's own wording is stored verbatim, never translated
+
+---
+
+## 2. What one answer looks like
+
+An answer is not a block of plain text; it is rendered in a fixed structure:
+
+- **Body**: roughly 200 Chinese characters (about 120 English words in English), conversational, light on jargon
+- **Sections**: headings such as `Issue 1 · line 7`, each with an error-type badge (for example "Runtime error · undefined behaviour")
+- **Extra note**: called "A quick example" in Concept Q&A, "By the way" in Code Reading and "One level deeper" in Error Diagnosis — always one related point that connects the concept to something the student already knows
+- **Code**: read-only syntax highlighting (keywords / strings / numbers / function names / preprocessor directives) with line numbers; lines that were diagnosed get a pale red background
+- **Keywords**: function names, variables and operators appear as inline code chips so they are easy to spot
+- **Quick sample**: only appears when the answer involves a concrete element such as `return 0`, `break` or `scanf`, and then gives 2–5 commented lines; unrelated answers show nothing
+- **Pseudocode**: when a student asks for complete code, the answer degrades into "plan + pseudocode" — stepwise, no semicolons, no runnable code
+- **Follow-up suggestions**: every answer carries 3 clickable follow-ups, all anchored in C programming; clicking one drops it into the input box
+- **Rating**: 1–5 stars per round, plus a single-line input underneath where the student can leave one sentence of written feedback (optional)
+- **Sensitive topics**: when psychological distress, campus relationships or ethics are involved, the answer turns supportive and a record is left for the teacher side
+
+---
+
+## 3. How a request flows
+
+```
+Browser (React)
+   │  ① POST /api/responses/init-response   create an empty record, get responseId
+   │  ② socket.emit("codex", { type, id, data, lang })
+   ▼
+Socket.IO handler (Express)
+   │  ③ side-channel classification question-guard: on-topic / off-topic / sensitive
+   │     only sensitive writes an alert for the teacher, never blocking generation
+   │  ④ build the prompt → OpenAI SDK (baseURL = DeepSeek)
+   │  ⑤ streamed incremental text → marker parser parsers.ts
+   │  ⑥ emit("response") for each parsed fragment, emit("done") at the end
+   ▼
+Browser  ⑦ dispatch by responseId to the right round, render incrementally
+```
+
+Key points:
+
+- **Parsing is streaming**: the model generates while the front end prints; the parser splits fields by marker instead of waiting for the whole text.
+- **Classification is a side channel**: `question-guard` has a 6-second timeout and falls back to keywords, then to "treat it as a normal question", so a failed classification never ruins an answer.
+- **Fragments do not overwrite each other**: a streaming patch only carries the fields it actually brought, so a later fragment cannot wipe an earlier one.
+- **A failure only affects that round**: every handler is `await`ed inside `try/catch`, and an error emits `{type:"error"}` followed by `done`, so one bad generation never takes the process down.
+
+---
+
+## 4. Stack and layout
+
+| Layer | Choice |
+| --- | --- |
+| Front end | Vite + React + TypeScript, Socket.IO client |
+| Back end | Express + Socket.IO + TypeScript |
+| Database | MongoDB (Mongoose) |
+| Model | OpenAI Node SDK with `baseURL` pointed at DeepSeek, model `deepseek-chat` |
+| Code formatting | clang-format (degrades gracefully when missing) |
+| Interface language | Hand-rolled i18n (`src/i18n`: dictionary + context), no third-party library |
+| Tooling | Lerna + npm workspaces (monorepo, `package-lock.json` is the only lockfile) |
+
+```
+code-aid/
+├── packages/
+│   ├── client/
+│   │   └── src/
+│   │       ├── components/codepilot-assistant.tsx   # the three-entry main view
+│   │       ├── components/lang-switch.tsx           # Chinese / English switch
+│   │       ├── i18n/{dictionary.ts,index.tsx}       # bilingual dictionary + language context
+│   │       ├── routes/login-page.tsx                # login / sign-up
+│   │       ├── styles/codepilot.css                 # interface styles
+│   │       └── api/api.ts                           # REST + socket wrappers
+│   └── server/
+│       ├── server.ts                                # entry point, route mounting, process guards
+│       ├── sockets/socket-handler.ts                # generation flows + streaming responses
+│       ├── sockets/question-guard.ts                # question classification + alert records
+│       ├── codex-prompts/                           # prompts and parsers
+│       │   ├── ask-question-prompt.ts
+│       │   ├── explain-code-prompt.ts
+│       │   ├── fix-code-prompt.ts
+│       │   └── shared/{parsers,agents,language}.ts   # language.ts owns the zh/en output rules
+│       ├── routes/                                  # auth / codex / responses / admin
+│       └── models/{response,user,alert}.ts
+├── .githooks/pre-commit                             # blocks .env files and keys before commit
+└── readme.md / readme.en.md
+```
+
+---
+
+## 5. Running locally
+
+This section is written as "from a clean clone to asking a question", and every step was verified on Windows + Node 22.
+
+### Prerequisites
+
+- **Node.js 18+** (verified on v22.23.4; older versions lack `fetch` and friends)
+- **MongoDB** on local `27017` is enough; no credentials needed by default
+  - Start it first: without a database the server only prints one line, `[Terminating] Error connecting to MongoDB`, does not exit and never listens on its port — which looks exactly like "nothing happened"
+  - Check it: `mongosh --eval "db.runCommand({ping:1})"`, or `netstat -ano | findstr :27017`
+- **clang-format** (optional): Code Reading and Error Diagnosis format the C code with it first and fall back to the raw code when it is missing, so nothing breaks
+
+```bash
+npm i -g clang-format          # or: winget install LLVM.LLVM / brew install clang-format
+```
+
+### Installing dependencies (with npm)
+
+```bash
+git clone https://github.com/mu-mutong/CodePilot.git
+cd CodePilot
+npm ci                # exact install from package-lock.json; measured 58 s / 1983 packages
+```
+
+A few notes:
+
+- **Use `npm ci`, not `npm install --workspaces`.** The latter installs only the two packages and skips the root dev dependencies, so `lerna` is missing and `npm run dev` fails with "command not found".
+- This repository **does not use yarn**: `package-lock.json` is the only lockfile and `lerna.json` sets `npmClient` to `npm`. Do not run `yarn install` — there is no lockfile for it, so it resolves a fresh set of versions.
+- Add new dependencies per workspace rather than at the root: `npm install <package> -w packages/server`.
+
+### Environment variables
+
+```bash
+cp packages/server/.env.example packages/server/.env
+cp packages/client/.env.example packages/client/.env
+```
+
+Both files must exist; missing either one fails at startup:
+
+| File | What must be right | What you see when it is missing |
+| --- | --- | --- |
+| `packages/server/.env` | `OPENAI_API_KEY` holds your own DeepSeek key; `OPENAI_ORG_ID` stays empty but **the line must not be deleted** | startup throws `OPENAI_ORG_ID not set in .env` (the code checks that the variable exists, not its value); a wrong key shows an auth error when you ask |
+| `packages/client/.env` | `VITE_DEV_API_URL=http://localhost:30001` | startup throws `VITE_DEV_API_URL not set in .env` and the page stays blank |
+
+The remaining variables (session, tokens, CORS whitelist, ports) work with the template defaults; each one is explained in section 6.
+
+### Starting
+
+```bash
+npm run dev           # lerna starts both sides in parallel
+```
+
+Two lines in the log mean success, and both are required:
+
+```
+client:   vite v2.9.10 dev server running at:  http://localhost:3000/
+server:   Express server listening at http://localhost:30001
+```
+
+You can also start the two sides separately (handy when debugging one of them, one terminal each):
+
+```bash
+cd packages/server && ../../node_modules/.bin/ts-node -T server.ts      # back end → http://localhost:30001
+cd packages/client && ../../node_modules/.bin/vite --port 3000          # front end → http://localhost:3000
+```
+
+> `cd` into each directory first: the front end reads its API address from `packages/client/.env`, the back end reads its configuration from `packages/server/.env`. The back end also works from the repository root (`ts-node -T packages/server/server.ts`, it finds `.env` relative to its own file), but the front end started from the root cannot find `index.html`, so that is not recommended.
+
+> **The port is string concatenation, not addition**: the code does `PORT_PREFIX + NODE_APP_INSTANCE`, so the default `"3000" + "1"` yields `30001`. Changing `NODE_APP_INSTANCE` to `2` yields `30002`, not 3001.
+
+### Creating the first account
+
+Accounts must exist in the database first; create one through the sign-up endpoint (`firstName` is required, usernames are unique):
+
+```bash
+curl -X POST http://localhost:30001/api/auth/signup \
+  -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"123456","firstName":"student"}'
+```
+
+A successful call returns `{"success":true,"token":"…","user":{…}}`; a duplicate username returns `UserExistsError`. Then open <http://localhost:3000/login> and sign in with that account.
+
+### Four-step self-check
+
+1. `curl -i http://localhost:30001` returns anything (a 404 still counts — it proves the port is listening) → the back end is up
+2. Open `http://localhost:3000/login` and sign in with the account you just created → front end and CORS are configured correctly
+3. Ask anything in Concept Q&A (for example "What does `%d` mean in `printf`?") → body text, follow-up suggestions and the rating row appear within 10 seconds
+4. Your name shows up in the top-right corner → session and socket connection are fine
+
+### Common startup failures
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| The only back-end log is `[Terminating] Error connecting to MongoDB`, nothing listens on 30001 | MongoDB is not running | Start mongod / check the instance `MONGODB_URI` points at |
+| `npm run dev` reports `lerna: command not found` | Dependencies were installed with `npm install --workspaces` | Use `npm ci` |
+| Blank page, console shows `VITE_DEV_API_URL not set in .env` | `packages/client/.env` is missing | Copy the template and set `http://localhost:30001` |
+| Startup throws `… not set in .env` | A required key is missing (usually `OPENAI_ORG_ID` was deleted) | Restore every key from the template |
+| Clicking sign-in does nothing / the request is blocked by CORS | The front end is not whitelisted | `WHITELISTED_DOMAINS` must include `http://localhost:3000` |
+| Asking spins forever | The back end is not listening, or the key is invalid | Check port 30001 and the auth errors in the back-end log |
+
+---
+
+## 6. Environment variables
+
+`packages/server/.env`:
+
+| Variable | Meaning |
+| --- | --- |
+| `MONGODB_URI` | MongoDB connection string, defaults to `mongodb://localhost:27017/code-aid` |
+| `OPENAI_API_KEY` | DeepSeek API key; **keep it here only, never in the code** |
+| `OPENAI_ORG_ID` | Unused by DeepSeek, but the code checks that it exists; **leave it empty in the template, do not delete the line** |
+| `BASE_URL` | Model endpoint, defaults to `https://api.deepseek.com` |
+| `SESSION_EXPIRY` | Session lifetime (seconds) |
+| `REFRESH_TOKEN_EXPIRY` | Refresh-token lifetime (seconds) |
+| `REFRESH_TOKEN_SECRET` / `JWT_SECRET` / `COOKIE_SECRET` | Signing secrets — replace them with random strings |
+| `PORT_PREFIX` + `NODE_APP_INSTANCE` | Back-end port is the **string concatenation** of the two, e.g. `"3000" + "1"` = `30001` |
+| `WHITELISTED_DOMAINS` | Front-end origins allowed by CORS, comma separated |
+| `CLANG_FORMAT_PATH` | Absolute path to clang-format; empty means "look it up on PATH" |
+| `VITE_DEV_API_URL` | Back-end address for the dev front end (the server template carries this line too, but the front-end `.env` is what takes effect) |
+
+`packages/client/.env`:
+
+| Variable | Meaning |
+| --- | --- |
+| `VITE_DEV_API_URL` | Back-end address in development |
+| `VITE_PROD_API_URL` | Back-end address in production |
+
+---
+
+## 7. Answer marker protocol
+
+The model emits **marked text**; the back end splits it by marker and the front end renders by field. These markers are a contract between the two sides: prompts may change, marker names may not — and switching the interface to English never translates a marker.
+
+The interface language travels down in the `lang` field of the `codex` event (`"zh"` / `"en"`, default `zh`). The server only appends a requirement about *which language to write the prose in*; the marker set and the parsing logic stay identical, so one `parsers.ts` handles both Chinese and English answers.
+
+**Concept Q&A**
+
+| Marker | Meaning |
+| --- | --- |
+| `[answer]:` | Body text |
+| `[example]:` | The everyday analogy |
+| `[code]:` … `[end-code]` | Quick sample; `[code-title]:` carries its title |
+| `[pseudo]:` … `[end-pseudo]` | Pseudocode (the degraded form when code is requested); `[pseudo-title]:` carries its title |
+| `[c-library-functions]:` | Standard library functions involved, comma separated |
+| `[STOP-end-question-answer-STOP]` | End |
+
+**Code Reading**
+
+| Marker | Meaning |
+| --- | --- |
+| `[explanation]:` | Overall summary |
+| `[annotated-code]:` … `[end-annotated-code]` | Line-by-line comments in `code // comment` form |
+| `[pseudo]:` … `[end-pseudo]` | Pseudocode when a follow-up asks for code |
+| `[aside]:` | By the way |
+| `[STOP-end-explain-code-STOP]` | End |
+
+**Error Diagnosis**
+
+| Marker | Meaning |
+| --- | --- |
+| `[high-level-explanation-of-changes]:` | Summary |
+| `[section]:` / `[section-badge]:` / `[section-text]:` | Section heading / error-type badge / paragraph body |
+| `[explained-original-code]:` … | Line-by-line explanation of what to change |
+| `[aside]:` | One level deeper |
+| `[STOP-end-diff-fixed-code-STOP]` | End |
+
+---
+
+## 8. Teaching strategy (five hard rules)
+
+These live in the prompts and are the design floor of the system:
+
+1. **Keep it short**: about 200 Chinese characters (≈120 English words) of body text. The longer the answer, the less of it a student reads, and the heavier the cognitive load.
+2. **Stay anchored**: only C programming and computer basics. When a question drifts, say in one sentence that it is out of scope and immediately pull it back to a related concept, **never expanding the original topic**; the 3 suggested follow-ups must also be C questions.
+3. **Degrade, never ghostwrite**: when a student asks for "the complete code / source / write it for me", give 3–4 steps plus a `[pseudo]` block and never a full runnable program. The pseudocode block must contain 5–10 real lines.
+4. **Split sensitive topics into two paths**: classify the sentence first, and the two classes are handled completely differently —
+   - **Ordinary off-topic** (games, films, celebrities, how to break into a website): say it is unrelated to the class, refuse the harmful part, pull back to C; **the teacher is not notified**, students may ask freely.
+   - **Sensitive topics** (psychological distress, self-harm, bullying, domestic violence, ethics): do not refuse, do not lecture; offer genuine reassurance, do not probe for details, state clearly that "this message will be shared with your course teacher", then gently return to class; at the same time write an `alerts` record in the background.
+5. **Do not argue**: on contested social issues, respond to the feeling only, never to the position, and bring the conversation back to class.
+
+---
+
+## 9. Data and ratings
+
+Every question writes one document into the `responses` collection:
+
+```
+{
+  time, type,                             // e.g. ask-question-v2
+  data: { question, code, response },     // response is the parsed structured answer
+  raw,                                    // the model's raw output, for later review
+  followUps: [ { id, question, answer, response, raw, feedback, finished } ],
+  feedback: { rating, reason, time },
+  analysis / analysis2 / analysis3: { likertScales, notes, analyzed }   // manual annotation slots
+}
+```
+
+- A main-question rating goes to `feedback`, a follow-up rating to `followUps[i].feedback`; the sentence under the stars goes into `feedback.reason`
+- Related endpoints: `POST /api/responses/init-response`, `init-follow-up`, `set-feedback`, `GET /api/responses/latest`
+
+Sensitive questions go into a separate `alerts` collection; ordinary off-topic questions never land there:
+
+```
+{
+  time, userId, userName, username,
+  entry, type, question,                 // the student's own words (first 500 characters)
+  category, level,                       // psychological safety / high risk · level=high|medium
+  reason,                                // matched keyword, or the model's reason
+  responseId, followUpId, mainId,        // for looking back at the answer given
+  handled, handledBy, handledAt, note    // teacher handling state
+}
+```
+
+- Teacher side: `GET /api/admin/alerts?handled=false` (list + pending/high-risk counts), `POST /api/admin/alerts/:id/handle`
+- The same student asking the same sentence within 10 minutes produces only one record; when the classifier is unavailable the system falls back to keywords, and **anything uncertain is treated as a normal question** so nothing is ever falsely flagged
+
+---
+
+## 10. Security conventions (important)
+
+The repository once had an API key hard-coded and pushed to a public repo. The current defences are:
+
+1. **`.env` never enters the repository**: `.gitignore` ignores every `.env*` and only lets `.env.example` through, and the templates contain placeholders only. Never put a real key into `.env.example`.
+2. **Blocked before commit**: `.githooks/pre-commit` (enabled through `core.hooksPath=.githooks`) rejects:
+   - any `.env` / `.env.*` file (templates excepted)
+   - file contents matching key patterns: `sk-…`, `ghp_…`, `github_pat_…`, `AKIA…`, `xox…`, `PRIVATE KEY`
+3. **Code only reads environment variables**: `process.env.OPENAI_API_KEY`, with no default value in the source.
+4. **After a leak**: revoke the key → fix the code → rewrite history to remove the leaking commit → generate a new key. Deleting only the latest commit is not enough; the history still holds it.
+
+The hook takes effect as soon as the repository is cloned, with no extra setup. Before working on a machine without hooks, confirm `git config core.hooksPath` prints `.githooks`.
+
+---
+
+## 11. Known limitations
+
+- In `utils/env.ts`, `JWT_SECRET` is actually read from `SESSION_EXPIRY`. This is a legacy assignment bug that has not been fixed; until it is, treat `SESSION_EXPIRY` as the JWT signing secret.
+- There is no `fix-code-reply` on the back end, so a follow-up in Error Diagnosis is handled as a new diagnosis. The front end still groups it inside the same round window and writes its rating against its own record id.
+- Sensitive-question alerts exist only as a back-end API, with no teacher UI yet: `GET /api/admin/alerts` requires an account with `role="admin"`, while the default account in the database is a normal student.
+- Only npm installation is supported. The original `yarn.lock` was syntactically broken (yarn failed at line 10079 with `Invalid value type`) and has been removed from the repository, and `lerna.json` now sets `npmClient: "npm"`; yarn would bypass `package-lock.json` and resolve a fresh set of versions, so reproducibility is not guaranteed.
+- `utils/env.ts` treats `OPENAI_ORG_ID` as required even though the DeepSeek API does not need it; leave it empty in the template and do not delete the line.
+- The front end only has a local development setup; the production build and deployment (CSP, caching, reverse proxy) are not configured yet.

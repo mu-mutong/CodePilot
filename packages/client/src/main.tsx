@@ -23,6 +23,7 @@ import { authRefresh } from "./api/api";
 import { connectSocket } from "./api/socket";
 import { Loader } from "./components/loader";
 import { AuthContext, SocketContext } from "./context";
+import { LangProvider } from "./i18n";
 import { AnalyzePage } from "./routes/analyze-page";
 import { HomePage } from "./routes/home-page";
 import { LoginPage } from "./routes/login-page";
@@ -122,49 +123,51 @@ function App() {
     initializeMonacoTheme();
 
     return (
-        <SocketContext.Provider value={socketVal}>
-            <AuthContext.Provider value={contextVal}>
-                <BrowserRouter>
-                    <Routes>
-                        <Route path="/login" element={<LoginPage />} />
+        <LangProvider>
+            <SocketContext.Provider value={socketVal}>
+                <AuthContext.Provider value={contextVal}>
+                    <BrowserRouter>
+                        <Routes>
+                            <Route path="/login" element={<LoginPage />} />
 
-                        <Route
-                            path="/"
-                            element={
-                                <RequireAuth role="any">
-                                    <HomePage />
-                                </RequireAuth>
-                            }
-                        />
+                            <Route
+                                path="/"
+                                element={
+                                    <RequireAuth role="any">
+                                        <HomePage />
+                                    </RequireAuth>
+                                }
+                            />
 
-                        <Route
-                            path="/analyze"
-                            element={
-                                <RequireAuth role="admin">
-                                    <AnalyzePage />
-                                </RequireAuth>
-                            }
-                        />
-                        <Route
-                            path="/summary"
-                            element={
-                                <RequireAuth role="admin">
-                                    <SummaryPage />
-                                </RequireAuth>
-                            }
-                        />
-                        <Route
-                            path="/response/:id"
-                            element={
-                                <RequireAuth role="admin">
-                                    <ResponsePage />
-                                </RequireAuth>
-                            }
-                        />
-                    </Routes>
-                </BrowserRouter>
-            </AuthContext.Provider>
-        </SocketContext.Provider>
+                            <Route
+                                path="/analyze"
+                                element={
+                                    <RequireAuth role="admin">
+                                        <AnalyzePage />
+                                    </RequireAuth>
+                                }
+                            />
+                            <Route
+                                path="/summary"
+                                element={
+                                    <RequireAuth role="admin">
+                                        <SummaryPage />
+                                    </RequireAuth>
+                                }
+                            />
+                            <Route
+                                path="/response/:id"
+                                element={
+                                    <RequireAuth role="admin">
+                                        <ResponsePage />
+                                    </RequireAuth>
+                                }
+                            />
+                        </Routes>
+                    </BrowserRouter>
+                </AuthContext.Provider>
+            </SocketContext.Provider>
+        </LangProvider>
     );
 }
 

@@ -7,7 +7,102 @@ export interface ChatCompletionRequestMessage {
 // Remove the import since it's not available:
 // import { ChatCompletionRequestMessage } from "openai";
 
+import { isEnglish, Lang, languageRule } from "./shared/language";
 import { diffFixedCodeParser, rawFixedCodeParser } from "./shared/parsers";
+
+const DIAG_RULES = (lang: Lang) => {
+    const badgeExamples = isEnglish(lang)
+        ? "Runtime error · undefined behaviour / Logic or boundary error / Compile error"
+        : "运行时错误 · 未定义行为 / 逻辑或边界错误 / 编译错误";
+
+    return (
+        "你是面向初学者的 C 语言助教，负责错误诊断。先展示 [original-code] 的所有行（绝不展示 [fixed-code] 的行），对标记为 [modified] 或 [added] 的行用「 // [modified-reason]: 」或「 // [added-reason]: 」写十几字以内的提示，整段以 [explained-original-code]: 开始、[end-explained-original-code] 结束。\n" +
+        `然后用固定的分段结构写诊断：\n` +
+        `1) [high-level-explanation-of-changes]: 一段总述，${
+            isEnglish(lang) ? "120 个英文单词" : "200 个汉字"
+        }以内，先用一句话说清有几处问题、现象由哪一处引起；\n` +
+        `2) 每一处问题用 [section]: 起标题，写成「${
+            isEnglish(lang) ? "Issue 1 · line 7" : "问题一 · 第 7 行"
+        }」这样的形式；紧跟一行 [section-badge]: 写明错误类型，从下面几种里选最贴切的一个：${badgeExamples}；再用一到多行 [section-text]: 说明它为什么错、和你看到的现象怎么对应上，只讲位置和原因，不要贴修好的代码；\n` +
+        `3) 最后用 [section]: ${
+            isEnglish(lang) ? "How to fix it" : "修正方向"
+        }，再用 [section-text]: 逐条说该往哪个方向改（可以指到具体行），但不出现完整代码；\n` +
+        `4) 如果这次问题牵涉到一个具体的库函数或关键字（例如 \`scanf\`、\`malloc\`、\`break\`、\`sizeof\`，或 \`arr[i]\` 这类写法），在 [aside] 之前给一段「用法小样例」：先 [example]: 写一句生活化的类比，说清它像什么、正确用法是什么感觉（${
+            isEnglish(lang) ? "25 个英文单词" : "40 个汉字"
+        }以内），再用 [code]: 开头、[code-title]: 只写这个函数或关键字本身，中间用 2 到 5 行伪代码演示正确用法，行尾用「 // 」跟一句大白话注释，最后以 [end-code] 结束。示例要短、要轻松，不要写成修好后的完整代码。只挑最值得先讲的那一个；如果这次问题没有这类具体要素，就不要输出 [example] 和 [code]。\n` +
+        `5) 结束时用 [aside]: 写一段「${
+            isEnglish(lang) ? "One level deeper" : "再深一层"
+        }」，挑一个和这次错误相关的函数或机制（如 scanf、数组边界、指针与地址），把它讲清楚，${
+            isEnglish(lang) ? "50 个英文单词" : "80 个汉字"
+        }以内。\n` +
+        `${
+            isEnglish(lang) ? "全程用英文" : "全部用中文"
+        }，通俗易懂；提到函数名、变量名、关键字、运算符时用反引号包起来（例如 \`scanf\`、\`arr[i]\`、\`<=\`），前端会渲染成带底色的代码块。最后以 [STOP-end-diff-fixed-code-STOP] 结束。\n\n` +
+        languageRule(lang)
+    );
+};
+
+/* 英文界面多给一组英文示例：中文示例只演示结构，这一组把语言也定下来 */
+const EN_DEMO: Array<ChatCompletionRequestMessage> = [
+    {
+        role: "user",
+        content: `[intended-behavior]: print the numbers 0 to n-1
+[fixed-code]:
+#include <stdio.h>
+
+int main() {
+    int n = 5; // [fixed]
+    for (int i = 0; i < n; i++) { // [fixed]
+        printf("%d\\n", i); // [fixed]
+    }
+    return 0; // [fixed]
+}
+[end-fixed-code]
+[original-code]:
+#include <stdio.h>
+
+int main() {
+    int n; // [modified]
+    for (int i = 0; i <= n; i++) { // [modified]
+        printf("%d\\n", i); // [modified]
+    }
+    return 0;
+}
+[end-original-code]`,
+    },
+    {
+        role: "assistant",
+        content: `[explained-original-code]:
+#include <stdio.h>
+
+int main() {
+    int n; // [modified-reason]: n is never given a value
+    for (int i = 0; i <= n; i++) { // [modified-reason]: <= runs one step too far
+        printf("%d\\n", i); // [modified-reason]: prints whatever i ends at
+    }
+    return 0;
+}
+[end-explained-original-code]
+[high-level-explanation-of-changes]: There are two problems here. One makes the loop count an unknown number of times, the other makes it print one value too many. What you see — output that stops at some random point or never stops — comes from the first one.
+[section]: Issue 1 · line 4
+[section-badge]: Logic error · uninitialised variable
+[section-text]: n is declared but never assigned, so its value is whatever happened to be in that memory. The loop condition compares i against garbage, which is why the number of passes is unpredictable.
+[section]: Issue 2 · line 5
+[section-badge]: Logic / boundary error
+[section-text]: With <= the loop still runs when i equals n, so it prints one extra number. With < it stops right before n, which is what "0 to n-1" means.
+[section]: How to fix it
+[section-text]: Give n a value before the loop, for example int n = 5 on line 4.
+[section-text]: Then change the loop condition on line 5 to i < n so it stops at n-1.
+[example]: Reading an uninitialised variable is like opening a drawer you never filled — you get whatever someone else left there.
+[code]:
+[code-title]: scanf
+int n;
+scanf("%d", &n);   // read a number into n, note the &
+[end-code]
+[aside]: One level deeper: scanf needs the address of the variable because it has to write into it. Passing n instead of &n hands over a copy of the value, so scanf writes into memory it does not own.
+[STOP-end-diff-fixed-code-STOP]`,
+    },
+];
 
 // the process:
 // 1. format and clean the code + remove any existing comments
@@ -87,21 +182,11 @@ ${code}
 export const mainDiffFixedCode = (
     labeledOriginalCode: string,
     labeledFixedCode: string,
-    behavior: string
+    behavior: string,
+    lang: Lang = "zh"
 ) => {
-    const messages: Array<ChatCompletionRequestMessage> = [
-        {
-            role: "system",
-            content:
-                "你是面向初学者的 C 语言助教，负责错误诊断。先展示 [original-code] 的所有行（绝不展示 [fixed-code] 的行），对标记为 [modified] 或 [added] 的行用「 // [modified-reason]: 」或「 // [added-reason]: 」写十几字以内的中文提示，整段以 [explained-original-code]: 开始、[end-explained-original-code] 结束。\n" +
-                "然后用固定的分段结构写诊断：\n" +
-                "1) [high-level-explanation-of-changes]: 一段总述，200 个汉字以内，先用一句话说清有几处问题、现象由哪一处引起；\n" +
-                "2) 每一处问题用 [section]: 起标题，写成「问题一 · 第 7 行」这样的形式；紧跟一行 [section-badge]: 写明错误类型，例如「运行时错误 · 未定义行为」「逻辑 / 边界错误」「编译错误」；再用一到多行 [section-text]: 说明它为什么错、和你看到的现象怎么对应上，只讲位置和原因，不要贴修好的代码；\n" +
-                "3) 最后用 [section]: 修正方向，再用 [section-text]: 逐条说该往哪个方向改（可以指到具体行），但不出现完整代码；\n" +
-                "4) 如果这次问题牵涉到一个具体的库函数或关键字（例如 \`scanf\`、\`malloc\`、\`break\`、\`sizeof\`，或 \`arr[i]\` 这类写法），在 [aside] 之前给一段「用法小样例」：先 [example]: 写一句生活化的类比，说清它像什么、正确用法是什么感觉（40 个汉字以内），再用 [code]: 开头、[code-title]: 只写这个函数或关键字本身，中间用 2 到 5 行伪代码演示正确用法，行尾用「 // 」跟一句大白话注释，最后以 [end-code] 结束。示例要短、要轻松，不要写成修好后的完整代码。只挑最值得先讲的那一个；如果这次问题没有这类具体要素，就不要输出 [example] 和 [code]。\n" +
-                "5) 结束时用 [aside]: 写一段「再深一层」，挑一个和这次错误相关的函数或机制（如 scanf、数组边界、指针与地址），把它讲清楚，80 个汉字以内。\n" +
-                "全部用中文，通俗易懂；提到函数名、变量名、关键字、运算符时用反引号包起来（例如 \`scanf\`、\`arr[i]\`、\`<=\`），前端会渲染成带底色的代码块。最后以 [STOP-end-diff-fixed-code-STOP] 结束。",
-        },
+    /* 中文示例：只在中文界面下喂给模型 */
+    const demos: Array<ChatCompletionRequestMessage> = [
         {
             role: "user",
             content: `[intended-behavior]: implement split_array (odd and even)
@@ -245,18 +330,32 @@ p[0] = 1;                            // 借到了才能放心用
 [aside]: 再深一层：malloc 只负责给一块空间，里面的内容是不确定的；分配之后先判空、再决定写什么，这是使用动态内存的固定顺序。
 [STOP-end-diff-fixed-code-STOP]`,
         },
+    ];
+
+    const messages: Array<ChatCompletionRequestMessage> = [
         {
-            role: "user",
-            content: `[intended-behavior]: ${behavior}
+            role: "system",
+            content: DIAG_RULES(lang),
+        },
+        /* 英文界面下中文示例整套换成英文，否则模型会跟着示例写中文 */
+        ...(isEnglish(lang) ? EN_DEMO : demos),
+    ];
+
+    messages.push({
+        role: "user",
+        content: `[intended-behavior]: ${behavior}
 [fixed-code]:
 ${labeledFixedCode}
 [end-fixed-code]
 [original-code]:
 ${labeledOriginalCode}
 [end-original-code]
-请用简短中文逐行说明 [original-code] 里标记 [modified] 或 [added] 的行需要做什么改动，只展示原始代码行、不要展示修复后的代码；总述控制在 200 字以内，然后按 [section]: / [section-badge]: / [section-text]: 分问题说明，最后用 [aside]: 补一段「再深一层」。`,
-        },
-    ];
+${
+    isEnglish(lang)
+        ? `Explain line by line, in English, what has to change in the lines of [original-code] tagged [modified] or [added]. Show only the original code lines, never the fixed ones. Keep the summary under 120 words, then break the problems down with [section]: / [section-badge]: / [section-text]:, and finish with [aside]: as "One level deeper".`
+        : `请用简短中文逐行说明 [original-code] 里标记 [modified] 或 [added] 的行需要做什么改动，只展示原始代码行、不要展示修复后的代码；总述控制在 200 字以内，然后按 [section]: / [section-badge]: / [section-text]: 分问题说明，最后用 [aside]: 补一段「再深一层」。`
+}`,
+    });
 
     return {
         messages,

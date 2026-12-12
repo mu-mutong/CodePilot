@@ -34,6 +34,7 @@ import {
     removeComments,
 } from "../codex-prompts/shared/agents";
 import type { ParsedSection } from "../codex-prompts/shared/parsers";
+import { Lang, normalizeLang } from "../codex-prompts/shared/language";
 import {
     mainWriteCode,
     replyWriteCode,
@@ -82,7 +83,12 @@ export const initializeSocket = (server: http.Server) => {
                     }
                 });
 
-                socket.on("codex", async ({ from, type, id, data, userId }) => {
+                socket.on("codex", async ({ from, type, id, data, userId, lang }) => {
+                    /* 输出语言：跟随界面语言，缺省按中文 */
+                    const outputLang: Lang = normalizeLang(
+                        lang !== undefined ? lang : data?.lang
+                    );
+
                     try {
                         const user = (await UserModel.findById(
                             userId
@@ -123,7 +129,8 @@ export const initializeSocket = (server: http.Server) => {
                                     from,
                                     id,
                                     data.question,
-                                    user
+                                    user,
+                                    outputLang
                                 );
                                 console.log(data.question);
                                 break;
@@ -134,7 +141,8 @@ export const initializeSocket = (server: http.Server) => {
                                     id,
                                     data.mainId,
                                     data.question,
-                                    user
+                                    user,
+                                    outputLang
                                 );
 
                                 break;
@@ -145,7 +153,8 @@ export const initializeSocket = (server: http.Server) => {
                                     id,
                                     data.question,
                                     data.code,
-                                    user
+                                    user,
+                                    outputLang
                                 );
 
                                 break;
@@ -156,13 +165,20 @@ export const initializeSocket = (server: http.Server) => {
                                     id,
                                     data.mainId,
                                     data.question,
-                                    user
+                                    user,
+                                    outputLang
                                 );
 
                                 break;
 
                             case "explain-code":
-                                await explainCode(from, id, data.code, user);
+                                await explainCode(
+                                    from,
+                                    id,
+                                    data.code,
+                                    user,
+                                    outputLang
+                                );
 
                                 break;
 
@@ -172,7 +188,8 @@ export const initializeSocket = (server: http.Server) => {
                                     id,
                                     data.mainId,
                                     data.question,
-                                    user
+                                    user,
+                                    outputLang
                                 );
 
                                 break;
@@ -182,7 +199,8 @@ export const initializeSocket = (server: http.Server) => {
                                     from,
                                     id,
                                     data.question,
-                                    user
+                                    user,
+                                    outputLang
                                 );
 
                                 break;
@@ -193,7 +211,8 @@ export const initializeSocket = (server: http.Server) => {
                                     id,
                                     data.mainId,
                                     data.question,
-                                    user
+                                    user,
+                                    outputLang
                                 );
 
                                 break;
@@ -204,7 +223,8 @@ export const initializeSocket = (server: http.Server) => {
                                     id,
                                     data.question,
                                     data.code,
-                                    user
+                                    user,
+                                    outputLang
                                 );
 
                                 break;
@@ -221,7 +241,10 @@ export const initializeSocket = (server: http.Server) => {
                         io.to(from).emit("codex", {
                             type: "error",
                             componentId: id,
-                            message: "这次没能生成回答，请再试一次",
+                            message:
+                                outputLang === "en"
+                                    ? "This answer could not be generated, please try again."
+                                    : "这次没能生成回答，请再试一次",
                         });
                         io.to(from).emit("codex", {
                             type: "done",
@@ -448,14 +471,18 @@ async function explainCode(
     from: string,
     responseId: string,
     code: string,
-    user: IUser
+    user: IUser,
+    lang: Lang = "zh"
 ) {
     const response = await ResponseModel.findById(responseId);
 
     if (response?.finished) return;
 
     const formattedCode = await formatCCode(removeComments((code || "").trim()));
-    const mainPrompt = mainExplainCode(formattedCode.substring(0, 2500));
+    const mainPrompt = mainExplainCode(
+        formattedCode.substring(0, 2500),
+        lang
+    );
 
     let res = new IExplainCodeResponse();
 
@@ -482,7 +509,8 @@ async function explainCode(
 
     if (res.lines && res.lines.length > 0) {
         const suggestPrompt = suggestExplainCode(
-            formattedCode.substring(0, 2500)
+            formattedCode.substring(0, 2500),
+            lang
         );
 
         res = await codexStreamReader(
@@ -490,7 +518,11 @@ async function explainCode(
             responseId,
             suggestPrompt,
             (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-                res.suggestions = anchorSuggestions(parsed.suggestions, "read");
+                res.suggestions = anchorSuggestions(
+                    parsed.suggestions,
+                    "read",
+                    lang
+                );
 
                 return res;
             }
@@ -528,7 +560,8 @@ async function writeCode(
     from: string,
     responseId: string,
     question: string,
-    user: IUser
+    user: IUser,
+    lang: Lang = "zh"
 ) {
     const response = await ResponseModel.findById(responseId);
 
@@ -577,7 +610,8 @@ async function writeCode(
 
     const suggestPrompt = suggestAskQuestion(
         question.substring(0, 500),
-        res.answer || ""
+        res.answer || "",
+        lang
     );
 
     res = await codexStreamReader(
@@ -585,7 +619,11 @@ async function writeCode(
         responseId,
         suggestPrompt,
         (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-            res.suggestions = anchorSuggestions(parsed.suggestions, "write");
+            res.suggestions = anchorSuggestions(
+                parsed.suggestions,
+                "write",
+                lang
+            );
 
             return res;
         }
@@ -622,13 +660,17 @@ async function askQuestion(
     from: string,
     responseId: string,
     question: string,
-    user: IUser
+    user: IUser,
+    lang: Lang = "zh"
 ) {
     const response = await ResponseModel.findById(responseId);
 
     if (response?.finished) return;
 
-    const mainPrompt = mainAskQuestion((question || "").substring(0, 500));
+    const mainPrompt = mainAskQuestion(
+        (question || "").substring(0, 500),
+        lang
+    );
 
     let res = new IAskQuestionResponse();
 
@@ -671,7 +713,8 @@ async function askQuestion(
 
     const suggestPrompt = suggestAskQuestion(
         question.substring(0, 500),
-        res.answer || ""
+        res.answer || "",
+        lang
     );
 
     res = await codexStreamReader(
@@ -679,7 +722,11 @@ async function askQuestion(
         responseId,
         suggestPrompt,
         (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-            res.suggestions = anchorSuggestions(parsed.suggestions, "ask");
+            res.suggestions = anchorSuggestions(
+                parsed.suggestions,
+                "ask",
+                lang
+            );
 
             return res;
         }
@@ -718,7 +765,8 @@ async function askQuestionFromCode(
     responseId: string,
     question: string,
     code: string,
-    user: IUser
+    user: IUser,
+    lang: Lang = "zh"
 ) {
     const response = await ResponseModel.findById(responseId);
 
@@ -780,7 +828,11 @@ async function askQuestionFromCode(
         responseId,
         suggestPrompt,
         (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-            res.suggestions = anchorSuggestions(parsed.suggestions, "ask");
+            res.suggestions = anchorSuggestions(
+                parsed.suggestions,
+                "ask",
+                lang
+            );
 
             return res;
         }
@@ -817,7 +869,8 @@ async function fixCode(
     responseId: string,
     question: string,
     code: string,
-    user: IUser
+    user: IUser,
+    lang: Lang = "zh"
 ) {
     const response = await ResponseModel.findById(responseId);
 
@@ -855,7 +908,8 @@ async function fixCode(
         const explainDiffPrompt = mainDiffFixedCode(
             labelOriginalCode(formattedCode, fixedCode),
             labelFixedCode(formattedCode, fixedCode),
-            question.substring(0, 500)
+            question.substring(0, 500),
+            lang
         );
 
         res = await codexStreamReader(
@@ -910,7 +964,8 @@ async function askQuestionReply(
     replyId: string,
     responseId: string,
     question: string,
-    user: IUser
+    user: IUser,
+    lang: Lang = "zh"
 ) {
     const r = await ResponseModel.findById(responseId);
 
@@ -928,7 +983,8 @@ async function askQuestionReply(
                     .filter((fu) => fu.raw && fu.raw.length > 0)
                     .map((fu) => fu.raw),
             ],
-            (question || "").substring(0, 500)
+            (question || "").substring(0, 500),
+            lang
         );
 
         let res = new IAskQuestionResponse();
@@ -973,7 +1029,8 @@ async function askQuestionReply(
 
         const suggestPrompt = suggestAskQuestion(
             (question || "").substring(0, 500),
-            res.answer || ""
+            res.answer || "",
+            lang
         );
 
         res = await codexStreamReader(
@@ -981,7 +1038,11 @@ async function askQuestionReply(
             replyId,
             suggestPrompt,
             (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-                res.suggestions = anchorSuggestions(parsed.suggestions, "ask");
+                res.suggestions = anchorSuggestions(
+                parsed.suggestions,
+                "ask",
+                lang
+            );
 
                 return res;
             }
@@ -1018,7 +1079,8 @@ async function writeCodeReply(
     replyId: string,
     responseId: string,
     question: string,
-    user: IUser
+    user: IUser,
+    lang: Lang = "zh"
 ) {
     const r = await ResponseModel.findById(responseId);
 
@@ -1089,7 +1151,11 @@ async function writeCodeReply(
             replyId,
             suggestPrompt,
             (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-                res.suggestions = anchorSuggestions(parsed.suggestions, "write");
+                res.suggestions = anchorSuggestions(
+                parsed.suggestions,
+                "write",
+                lang
+            );
 
                 return res;
             }
@@ -1126,7 +1192,8 @@ async function askQuestionFromCodeReply(
     replyId: string,
     responseId: string,
     question: string,
-    user: IUser
+    user: IUser,
+    lang: Lang = "zh"
 ) {
     const r = await ResponseModel.findById(responseId);
 
@@ -1199,7 +1266,11 @@ async function askQuestionFromCodeReply(
             replyId,
             suggestPrompt,
             (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-                res.suggestions = anchorSuggestions(parsed.suggestions, "ask");
+                res.suggestions = anchorSuggestions(
+                parsed.suggestions,
+                "ask",
+                lang
+            );
 
                 return res;
             }
@@ -1236,7 +1307,8 @@ async function explainCodeReply(
     replyId: string,
     responseId: string,
     question: string,
-    user: IUser
+    user: IUser,
+    lang: Lang = "zh"
 ) {
     const r = await ResponseModel.findById(responseId);
 
@@ -1252,7 +1324,8 @@ async function explainCodeReply(
             r.followUps
                 .filter((fu) => fu.raw && fu.raw.length > 0)
                 .map((fu) => fu.raw || ""),
-            (question || "").substring(0, 500)
+            (question || "").substring(0, 500),
+            lang
         );
 
         let res = new IAskQuestionResponse();
@@ -1304,7 +1377,11 @@ async function explainCodeReply(
             replyId,
             suggestPrompt,
             (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-                res.suggestions = anchorSuggestions(parsed.suggestions, "read");
+                res.suggestions = anchorSuggestions(
+                    parsed.suggestions,
+                    "read",
+                    lang
+                );
 
                 return res;
             }

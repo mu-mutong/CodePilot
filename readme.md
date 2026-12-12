@@ -1,5 +1,7 @@
 # CodePilot
 
+**中文 | [English](readme.en.md)**
+
 面向 C 语言初学者的编程助教。学生用自然语言描述卡住的地方，系统按入口给出**结构化、篇幅克制、带追问**的回答，并把每一次交互落库，用于后续分析。
 
 它不是"代码生成器"：刻意不直接给完整可运行程序，而是给位置、思路、片段和方向，让学生自己动手补完。
@@ -17,6 +19,15 @@
 | **错误诊断** | 代码能跑但结果不对 / 直接崩溃 | 一段 C 代码 + 现象描述 | 可能的问题位置 + 错误类型 + 修正方向（不给改好的完整代码） |
 
 三个入口的回答都支持**卡内追问**：追问与主问题收在同一个折叠窗口里，只有顶部重新提问才会开新一轮。
+
+### 界面语言（中文 / English）
+
+登录页和登录后的主界面都带 `中文 | EN` 切换，两处共用同一个状态：
+
+- 选择存在 `localStorage` 的 `codepilot-lang` 里，刷新、重新登录都保持；第一次进入按浏览器语言判断（`zh` 开头用中文，其余用英文）
+- 切换会同时改变**界面文案**和**模型输出语言**：前端在 `codex` 事件里带 `lang`，服务端据此选择中文或英文的规则、示例与推荐追问，英文界面看到的正文、分段小标题、错误徽章、代码注释、追问都是英文
+- 标记（`[answer]:`、`[section]:`、`[STOP-…-STOP]` 等）在任何语言下都不变，解析器和前端渲染不受影响
+- 落库的 `alerts` 归类说明仍用中文写入，方便教师阅读；学生自己的提问原话按原样保存，不翻译
 
 ---
 
@@ -72,6 +83,7 @@ Socket.IO handler（Express）
 | 数据库 | MongoDB（Mongoose） |
 | 大模型 | OpenAI Node SDK，`baseURL` 指向 DeepSeek，模型 `deepseek-chat` |
 | 代码格式化 | clang-format（不可用时自动降级） |
+| 界面语言 | 自建 i18n（`src/i18n`，字典 + Context），不引第三方库 |
 | 工程 | Lerna + npm workspaces（monorepo，锁文件为 `package-lock.json`） |
 
 ```
@@ -80,6 +92,8 @@ code-aid/
 │   ├── client/
 │   │   └── src/
 │   │       ├── components/codepilot-assistant.tsx   # 三入口主界面
+│   │       ├── components/lang-switch.tsx           # 中英文切换
+│   │       ├── i18n/{dictionary.ts,index.tsx}       # 双语字典与语言 Context
 │   │       ├── routes/login-page.tsx                # 登录 / 注册
 │   │       ├── styles/codepilot.css                 # 界面样式
 │   │       └── api/api.ts                           # REST + socket 封装
@@ -91,7 +105,7 @@ code-aid/
 │       │   ├── ask-question-prompt.ts
 │       │   ├── explain-code-prompt.ts
 │       │   ├── fix-code-prompt.ts
-│       │   └── shared/{parsers,agents}.ts
+│       │   └── shared/{parsers,agents,language}.ts   # language.ts 负责中英文输出规则
 │       ├── routes/                                  # auth / codex / responses / admin
 │       └── models/{response,user,alert}.ts
 ├── .githooks/pre-commit                             # 提交前拦截 .env 与密钥
@@ -231,7 +245,9 @@ curl -X POST http://localhost:30001/api/auth/signup \
 
 ## 7. 回答标记协议
 
-模型输出的是**带标记的文本**，后端按标记切字段，前端按字段渲染。这些标记是前后端契约，改提示词时不能改标记名。
+模型输出的是**带标记的文本**，后端按标记切字段，前端按字段渲染。这些标记是前后端契约，改提示词时不能改标记名，也不能因为界面切到英文就把标记翻译掉。
+
+界面语言通过 `codex` 事件的 `lang` 字段下传（`"zh"` / `"en"`，缺省 `zh`）；服务端只在提示词里追加"用哪种语言写正文"的要求，标记集合与解析逻辑都不变，所以同一套 `parsers.ts` 能同时吃中英文回答。
 
 **概念问答**
 
@@ -339,11 +355,3 @@ curl -X POST http://localhost:30001/api/auth/signup \
 - 只支持 npm 安装。原来的 `yarn.lock` 语法损坏（yarn 解析到第 10079 行直接报 `Invalid value type`），已从仓库移除，`lerna.json` 也改成 `npmClient: "npm"`；用 yarn 会绕过 `package-lock.json` 重新解析一套版本，不保证能复现。
 - `utils/env.ts` 把 `OPENAI_ORG_ID` 作为必填项检查，但 DeepSeek 接口并不需要它；模板里留空即可，不要删除这一行。
 - 前端只做了本地开发配置，生产构建与部署（CSP、缓存、反向代理）尚未配置。
-
----
-
-## 12. 与论文原型的对应关系
-
-登录页、三入口、回答卡、追问、评分按论文 demo 的 `index.html` / `dashboard.html` / `styles.css` 一比一实现；区别只在于 demo 用写死的示例数据，而这里全部走真实后端：真实提问、真实流式回答、真实落库评分。
-
-演示数据、预置问答都不保留——看到的每一段回答都是模型当场生成的。

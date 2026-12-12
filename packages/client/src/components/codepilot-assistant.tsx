@@ -14,6 +14,8 @@ import {
     apiSetFeedback,
 } from "../api/api";
 import { AuthContext, SocketContext } from "../context";
+import { Dictionary, Lang, useLang } from "../i18n";
+import { LangSwitch } from "./lang-switch";
 
 /* =========================================================================
  * CodePilot 主界面
@@ -96,61 +98,53 @@ const REPLY_TYPE: Record<Entry, string> = {
     diag: "",
 };
 
-const ENTRY_META: Record<
+const ENTRY_META_ICONS: Record<
     Entry,
-    {
-        label: string;
-        hint: string;
-        badge: string;
-        title: string;
-        submitHint: string;
-        button: string;
-        prompt?: string;
-        placeholder: string;
-        iconColor: string;
-        iconPath: string;
-    }
+    { iconColor: string; iconPath: string }
 > = {
     ask: {
-        label: "概念问答",
-        hint: "一个知识点没弄懂",
-        badge: "入口一",
-        title: "概念问答 · 提一个问题",
-        submitHint: "回答以自然语言为主，不提供多行可执行代码",
-        button: "提问",
-        placeholder: "return 0 到底有什么用？不写会怎样？",
         iconColor: "var(--accent-primary)",
         iconPath:
             "M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z",
     },
     read: {
-        label: "代码理解",
-        hint: "这段代码在做什么",
-        badge: "入口二",
-        title: "代码理解 · sort.c",
-        submitHint: "只解释这段代码在做什么，不给出改写后的代码",
-        button: "解释这段代码",
-        prompt: "你想弄懂哪一部分？",
-        placeholder: "例：swap(&arr[j], &arr[j + 1]) 这里为什么一定要取地址？",
         iconColor: "#2F5597",
         iconPath: "M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4",
     },
     diag: {
-        label: "错误诊断",
-        hint: "报错在哪、为什么",
-        badge: "入口三",
-        title: "错误诊断 · input.c",
-        submitHint: "只给位置、类型和修正方向，不生成改好的代码",
-        button: "诊断这段代码",
-        prompt: "出错的现象是什么？",
-        placeholder: "例：输入 3 之后程序直接崩了，什么都没打印出来。",
         iconColor: "var(--error)",
         iconPath:
             "M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z",
     },
 };
 
-const DEFAULT_CODE: Record<"read" | "diag", string> = {
+/** 入口文案随界面语言走，图标和配色不变 */
+const buildEntryMeta = (copy: Dictionary) => {
+    const meta = {} as Record<
+        Entry,
+        {
+            label: string;
+            hint: string;
+            badge: string;
+            title: string;
+            submitHint: string;
+            button: string;
+            prompt?: string;
+            placeholder: string;
+            iconColor: string;
+            iconPath: string;
+        }
+    >;
+
+    ENTRIES.forEach((entry) => {
+        meta[entry] = { ...copy.entries[entry], ...ENTRY_META_ICONS[entry] };
+    });
+
+    return meta;
+};
+
+/* 示例代码：中文界面里 printf 的提示语也用中文，英文界面换成英文 */
+const defaultCode = (lang: Lang): Record<"read" | "diag", string> => ({
     read: `typedef struct {
     char name[20];
     int score;
@@ -173,14 +167,16 @@ void sort(Student arr[], int n) {
 int main() {
     int n;
     int arr[5];
-    printf("请输入数字个数：");
+    printf("${
+        lang === "en" ? "How many numbers? " : "请输入数字个数："
+    }");
     scanf("%d", n);
     for (int i = 0; i <= n; i++) {
         scanf("%d", &arr[i]);
     }
     return 0;
 }`,
-};
+});
 
 /* ------------------------------ 文本渲染 ------------------------------ */
 
@@ -190,9 +186,9 @@ const normalizeSuggestions = (raw?: string[]): string[] => {
     raw.forEach((item) => {
         const text = String(item || "").trim();
         if (!text) return;
-        // 模型有时会把三个问题写进同一个字符串，这里按问号拆开
+        // 模型有时会把三个问题写进同一个字符串，这里按问号拆开（中英文都拆）
         const parts = text
-            .split(/(?<=？)/)
+            .split(/(?<=[？?])/)
             .map((s) => s.trim())
             .filter(Boolean);
         if (parts.length > 1) flat.push(...parts);
@@ -457,31 +453,35 @@ const StarRating = ({
     label: string;
     value: number;
     onRate: (rating: number) => void;
-}) => (
-    <div className="rating-row">
-        <span className="rating-label">{label}</span>
-        <div className="rating-stars">
-            {[1, 2, 3, 4, 5].map((star) => (
-                <span
-                    key={star}
-                    className={"star" + (star <= value ? " on" : "")}
-                    onClick={() => onRate(star)}
-                >
-                    ★
+}) => {
+    const { t } = useLang();
+
+    return (
+        <div className="rating-row">
+            <span className="rating-label">{label}</span>
+            <div className="rating-stars">
+                {[1, 2, 3, 4, 5].map((star) => (
+                    <span
+                        key={star}
+                        className={"star" + (star <= value ? " on" : "")}
+                        onClick={() => onRate(star)}
+                    >
+                        ★
+                    </span>
+                ))}
+            </div>
+            {value > 0 ? (
+                <span className="rating-label" style={{ fontSize: 12 }}>
+                    {t("rating.rated", { n: value })}
                 </span>
-            ))}
+            ) : (
+                <span className="rating-label" style={{ fontSize: 12 }}>
+                    {t("rating.notRated")}
+                </span>
+            )}
         </div>
-        {value > 0 ? (
-            <span className="rating-label" style={{ fontSize: 12 }}>
-                已评分 {value} 分 · 已写入本次交互记录
-            </span>
-        ) : (
-            <span className="rating-label" style={{ fontSize: 12 }}>
-                评分会写入本次交互记录
-            </span>
-        )}
-    </div>
-);
+    );
+};
 
 /* --------------------------- 补充说明小卡片 ---------------------------
  * 与原型 .tips-container 完全一致：概念问答用「举个例子」，
@@ -503,7 +503,9 @@ const BulbIcon = () => (
     </svg>
 );
 
-const TIP_PREFIX = /^\s*(再深一层|顺带一提|举个例子|补充一句)\s*[，,：:、]?\s*/;
+/* 模型常在正文里又写一遍标题，这里去掉重复（中英文都要能去掉） */
+const TIP_PREFIX =
+    /^\s*(再深一层|顺带一提|举个例子|补充一句|by the way|one more thing|one level deeper|going deeper|digging deeper|a quick example|for example)\s*[，,：:、.\-]?\s*/i;
 
 const Tips = ({
     title,
@@ -548,11 +550,12 @@ const SampleShowcase = ({
     code: string;
 }) => {
     const name = (title || "").replace(/`/g, "").trim();
+    const { t } = useLang();
 
     return (
         <div className="sample-card">
             <div className="sample-head">
-                <span className="sample-tag">用法小样例</span>
+                <span className="sample-tag">{t("sample.tag")}</span>
                 {name && <span className="sample-name">{name}</span>}
             </div>
             {note && (
@@ -580,13 +583,14 @@ const SampleShowcase = ({
 const PseudoCard = ({ title, code }: { title?: string; code: string }) => {
     const name = (title || "").replace(/`/g, "").trim();
     const lines = (code || "").split("\n");
+    const { t } = useLang();
 
     return (
         <div className="pseudo-card">
             <div className="pseudo-head">
-                <span className="pseudo-tag">思路 · 伪代码</span>
+                <span className="pseudo-tag">{t("pseudo.tag")}</span>
                 {name && <span className="pseudo-name">{name}</span>}
-                <span className="pseudo-hint">按课程约定，不给完整代码</span>
+                <span className="pseudo-hint">{t("pseudo.hint")}</span>
             </div>
             <div className="pseudo-code">
                 {lines.map((line, index) => (
@@ -612,36 +616,36 @@ const CommentBox = ({
     done: boolean;
     onChange: (value: string) => void;
     onSubmit: () => void;
-}) => (
-    <div className="comment-row">
-        <input
-            className="comment-input"
-            value={value}
-            maxLength={200}
-            placeholder={
-                done
-                    ? "评价已记录，谢谢你的这句话"
-                    : "想补充一句？比如哪里还没讲清楚（可选）"
-            }
-            disabled={done}
-            onChange={(event) => onChange(event.target.value)}
-            onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                    event.preventDefault();
-                    onSubmit();
-                }
-            }}
-        />
-        <button
-            type="button"
-            className="comment-submit"
-            disabled={done || !value.trim()}
-            onClick={onSubmit}
-        >
-            {done ? "已提交" : "提交"}
-        </button>
-    </div>
-);
+}) => {
+    const { t } = useLang();
+
+    return (
+        <div className="comment-row">
+            <input
+                className="comment-input"
+                value={value}
+                maxLength={200}
+                placeholder={done ? t("comment.donePlaceholder") : t("comment.placeholder")}
+                disabled={done}
+                onChange={(event) => onChange(event.target.value)}
+                onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                        event.preventDefault();
+                        onSubmit();
+                    }
+                }}
+            />
+            <button
+                type="button"
+                className="comment-submit"
+                disabled={done || !value.trim()}
+                onClick={onSubmit}
+            >
+                {done ? t("comment.done") : t("comment.submit")}
+            </button>
+        </div>
+    );
+};
 
 /* ---------------------------- 卡内追问输入框 ---------------------------- */
 
@@ -664,6 +668,8 @@ const InlineComposer = ({
     onNewTopic: () => void;
     onEmpty: () => void;
 }) => {
+    const { t } = useLang();
+
     const submit = () => {
         const q = value.replace(/\s+/g, " ").trim();
         if (!q) {
@@ -676,9 +682,9 @@ const InlineComposer = ({
     return (
         <div className="inline-composer">
             <div className="inline-label">
-                <span>在这一轮继续追问</span>
+                <span>{t("inline.label")}</span>
                 <span className="inline-count">
-                    追加为本轮第 {nextFollow} 条追问
+                    {t("inline.count", { n: nextFollow })}
                 </span>
             </div>
             <textarea
@@ -696,22 +702,20 @@ const InlineComposer = ({
                 }}
             />
             <div className="inline-actions">
-                <span className="inline-hint">
-                    追问接在本轮里，不会再开一个窗口；要开新一轮请用顶部提问
-                </span>
+                <span className="inline-hint">{t("inline.hint")}</span>
                 <button
                     className="btn-text inline-new"
                     type="button"
                     onClick={onNewTopic}
                 >
-                    改问新内容
+                    {t("inline.newTopic")}
                 </button>
                 <button
                     className="btn btn-primary btn-inline"
                     type="button"
                     onClick={submit}
                 >
-                    追问
+                    {t("inline.submit")}
                 </button>
             </div>
         </div>
@@ -723,6 +727,10 @@ const InlineComposer = ({
 export const CodePilotAssistant = () => {
     const { context } = useContext(AuthContext);
     const { socket } = useContext(SocketContext);
+    const { t, copy, lang } = useLang();
+
+    /* 入口文案跟着界面语言走；语言切回来时，没动过的默认输入也跟着换 */
+    const ENTRY_META = useMemo(() => buildEntryMeta(copy), [copy]);
 
     const [active, setActive] = useState<Entry>("ask");
     const [rounds, setRounds] = useState<Record<Entry, Round[]>>({
@@ -731,14 +739,14 @@ export const CodePilotAssistant = () => {
         diag: [],
     });
     const [inputs, setInputs] = useState<Record<Entry, string>>({
-        ask: "return 0 到底有什么用？不写会怎样？",
-        read: "swap(&arr[j], &arr[j + 1]) 这里为什么一定要取地址？",
-        diag: "输入 3 之后程序直接崩了，什么都没打印出来。",
+        ask: copy.defaults.ask,
+        read: copy.defaults.read,
+        diag: copy.defaults.diag,
     });
     const [codes, setCodes] = useState<Record<Entry, string>>({
         ask: "",
-        read: DEFAULT_CODE.read,
-        diag: DEFAULT_CODE.diag,
+        read: defaultCode(lang).read,
+        diag: defaultCode(lang).diag,
     });
     const [folded, setFolded] = useState<Record<string, boolean>>({});
     const [ratings, setRatings] = useState<Record<string, number>>({});
@@ -759,6 +767,42 @@ export const CodePilotAssistant = () => {
     const toastTimer = useRef<number | null>(null);
     const handlers = useRef<Map<string, (payload: any) => void>>(new Map());
     const pendingTimers = useRef<number[]>([]);
+
+    /* 切语言时：还没动过的默认输入、默认示例代码跟着换；
+       已经打过字或改过代码的，保持用户自己的内容不动 */
+    const prevDefaults = useRef(copy.defaults);
+    useEffect(() => {
+        const before = prevDefaults.current;
+        const after = copy.defaults;
+
+        setInputs((prev) => {
+            const next = { ...prev };
+            ENTRIES.forEach((entry) => {
+                if (prev[entry] === before[entry]) next[entry] = after[entry];
+            });
+            return next;
+        });
+
+        prevDefaults.current = after;
+    }, [copy.defaults]);
+
+    /* 示例代码里的提示语也有中文（printf 的文案），语言一换就跟着换；
+       学生自己改过的代码不覆盖 */
+    const prevCodeDefaults = useRef(defaultCode(lang));
+    useEffect(() => {
+        const before = prevCodeDefaults.current;
+        const after = defaultCode(lang);
+
+        setCodes((prev) => {
+            const next = { ...prev };
+            (["read", "diag"] as const).forEach((entry) => {
+                if (prev[entry] === before[entry]) next[entry] = after[entry];
+            });
+            return next;
+        });
+
+        prevCodeDefaults.current = after;
+    }, [lang]);
 
     const showToast = useCallback((message: string) => {
         setToast(message);
@@ -786,10 +830,10 @@ export const CodePilotAssistant = () => {
                     if (!entry) return;
 
                     const q = it?.data?.question;
+                    /* 只带代码的那条没有文字提问，先存空串，
+                       显示时再按当前语言补「代码理解（一段代码）」这类占位 */
                     const question =
-                        typeof q === "string" && q.trim()
-                            ? q.trim()
-                            : ENTRY_META[entry].label + "（一段代码）";
+                        typeof q === "string" && q.trim() ? q.trim() : "";
 
                     if (items.length < 3) {
                         items.push({ id: String(it.id), entry, question });
@@ -902,7 +946,7 @@ export const CodePilotAssistant = () => {
                     patchRound(entry, round.id, {
                         stream: false,
                         finished: true,
-                        error: msg.message || "这次没能生成回答，请再试一次",
+                        error: msg.message || t("toast.generateFailed"),
                     });
                 } else if (msg.type === "done") {
                     handlers.current.delete(round.id);
@@ -920,18 +964,19 @@ export const CodePilotAssistant = () => {
                 patchRound(entry, round.id, {
                     stream: false,
                     finished: true,
-                    error: "连接还没建立好，刷新页面后再试一次",
+                    error: t("toast.noSocket"),
                 });
-                showToast("连接还没建立好，刷新页面后再试一次");
+                showToast(t("toast.noSocket"));
                 return;
             }
 
             live.emit("codex", {
-                data: payload,
+                data: { ...payload, lang },
                 type: socketType,
                 id: round.id,
                 from: live.id,
                 userId: context?.user?.id,
+                lang,
             });
 
             // 兜底：模型超时/出错时后端不发 done，这里收口，避免一直转圈
@@ -942,12 +987,12 @@ export const CodePilotAssistant = () => {
                 patchRound(entry, round.id, {
                     stream: false,
                     finished: true,
-                    error: "这次等太久没等到回答，请再试一次",
+                    error: t("toast.generateTimeout"),
                 });
             }, 180000);
             pendingTimers.current.push(timer);
         },
-        [socket, context?.user?.id, patchRound, showToast, waitForSocket]
+        [socket, context?.user?.id, patchRound, showToast, waitForSocket, t, lang]
     );
 
     const addRound = (entry: Entry, round: Round) => {
@@ -975,11 +1020,11 @@ export const CodePilotAssistant = () => {
         const question = (inputs[entry] || "").replace(/\s+/g, " ").trim();
 
         if (!question) {
-            showToast("请先输入问题");
+            showToast(t("toast.needQuestion"));
             return;
         }
         if (entry !== "ask" && !(codes[entry] || "").trim()) {
-            showToast("请先粘贴或输入代码");
+            showToast(t("toast.needCode"));
             return;
         }
 
@@ -993,7 +1038,7 @@ export const CodePilotAssistant = () => {
             const gid = target.mainId || target.id;
             const groupNo = groupIdsOf(entry).indexOf(gid) + 1;
             setFolded((prev) => ({ ...prev, [gid]: false }));
-            showToast(`这个问题已在第 ${groupNo} 轮回答过`);
+            showToast(t("toast.duplicated", { n: groupNo }));
             document
                 .getElementById(`round-${target.id}`)
                 ?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1004,7 +1049,7 @@ export const CodePilotAssistant = () => {
             const res = await apiInitResponse(context?.token, INIT_TYPE[entry]);
             const data = await res.json();
             if (!data.success) {
-                showToast("初始化失败，请重试");
+                showToast(t("toast.initFailed"));
                 return;
             }
 
@@ -1027,9 +1072,9 @@ export const CodePilotAssistant = () => {
                     ? { question }
                     : { question, code: codes[entry] }
             );
-            showToast("已提交 · 顶部输入框已清空");
+            showToast(t("toast.submitted"));
         } catch (error) {
-            showToast("提交失败，请重试");
+            showToast(t("toast.submitFailed"));
         }
     };
 
@@ -1046,7 +1091,7 @@ export const CodePilotAssistant = () => {
                 );
                 const data = await res.json();
                 if (!data.success) {
-                    showToast("追问失败，请重试");
+                    showToast(t("toast.followFailed"));
                     return;
                 }
                 const round: Round = {
@@ -1065,7 +1110,7 @@ export const CodePilotAssistant = () => {
                     question,
                     code: parent.code || "",
                 });
-                showToast("追问已提交，正在生成…");
+                showToast(t("toast.followSent"));
                 return;
             }
 
@@ -1081,7 +1126,7 @@ export const CodePilotAssistant = () => {
             );
             const data = await res.json();
             if (!data.success) {
-                showToast("追问没能建立，刷新页面后再试一次");
+                showToast(t("toast.followNoRecord"));
                 return;
             }
 
@@ -1101,9 +1146,9 @@ export const CodePilotAssistant = () => {
                 mainId,
                 question,
             });
-            showToast("追问已提交，正在生成…");
+            showToast(t("toast.followSent"));
         } catch (error) {
-            showToast("追问失败，请重试");
+            showToast(t("toast.followFailed"));
         }
     };
 
@@ -1172,9 +1217,9 @@ export const CodePilotAssistant = () => {
                 rating,
                 ""
             );
-            showToast("评分已写入本次交互记录");
+            showToast(t("toast.rated"));
         } catch (error) {
-            showToast("评分提交失败");
+            showToast(t("toast.rateFailed"));
         }
     };
 
@@ -1183,12 +1228,12 @@ export const CodePilotAssistant = () => {
         const text = (comments[round.id] || "").trim();
 
         if (!text) {
-            showToast("先写一句评价再提交");
+            showToast(t("toast.commentEmpty"));
             return;
         }
 
         if (!ratings[round.id]) {
-            showToast("先点一下星星打分，再写评价");
+            showToast(t("toast.commentNeedRate"));
             return;
         }
 
@@ -1204,9 +1249,9 @@ export const CodePilotAssistant = () => {
                 text.slice(0, 200)
             );
             setCommentDone((prev) => ({ ...prev, [round.id]: true }));
-            showToast("评价已提交，谢谢你的反馈");
+            showToast(t("toast.commentSent"));
         } catch (error) {
-            showToast("评价提交失败，请稍后再试");
+            showToast(t("toast.commentFailed"));
         }
     };
 
@@ -1218,9 +1263,9 @@ export const CodePilotAssistant = () => {
     /* 演示账号的 firstName 是占位值，别直接显示在右上角 */
     const displayName = useMemo(() => {
         const name = (context?.user?.firstName || "").trim();
-        if (!name || /yourfirst/i.test(name)) return "同学";
+        if (!name || /yourfirst/i.test(name)) return t("nav.defaultName");
         return name;
-    }, [context?.user?.firstName]);
+    }, [context?.user?.firstName, t]);
 
     /* 诊断过的行在上方代码区加底纹（原型里的 .code-line.hit） */
     const hitLines = useMemo(() => {
@@ -1237,7 +1282,9 @@ export const CodePilotAssistant = () => {
 
     const placeholderFor = (round: Round) => {
         const first = round.suggestions && round.suggestions[0];
-        return first ? `例：${first.replace(/`/g, "")}` : "把你的追问写清楚…";
+        return first
+            ? t("thread.examplePrefix") + first.replace(/`/g, "")
+            : t("thread.placeholderEmpty");
     };
 
     const renderAnswer = (round: Round) => {
@@ -1259,12 +1306,10 @@ export const CodePilotAssistant = () => {
             // 已经收口却还是没有内容：不要一直转圈，给一句可操作的提示
             if (round.finished) {
                 return (
-                    <div className="answer-loading">
-                        这次没有拿到回答，请再试一次。
-                    </div>
+                    <div className="answer-loading">{t("round.empty")}</div>
                 );
             }
-            return <div className="answer-loading">正在生成回答…</div>;
+            return <div className="answer-loading">{t("round.loading")}</div>;
         }
 
         /* ---------------- 概念问答：正文 + 举个例子 ---------------- */
@@ -1293,7 +1338,7 @@ export const CodePilotAssistant = () => {
                     ) : (
                         round.example && (
                             <Tips
-                                title="举个例子"
+                                title={t("tips.example")}
                                 content={round.example}
                                 bulb
                             />
@@ -1373,7 +1418,9 @@ export const CodePilotAssistant = () => {
                     {round.aside && (
                         <Tips
                             title={
-                                round.entry === "diag" ? "再深一层" : "顺带一提"
+                                round.entry === "diag"
+                                    ? t("tips.deeper")
+                                    : t("tips.aside")
                             }
                             content={round.aside}
                             bulb={round.entry !== "diag"}
@@ -1383,8 +1430,8 @@ export const CodePilotAssistant = () => {
                     {round.entry === "diag" && round.finished && (
                         <Tips
                             warn
-                            title="按错误诊断的边界"
-                            content="这里只给位置、类型和方向，不生成改好的完整代码。把这几处改过来、再跑一次，是你自己的练习；如果改完还有问题，把新的现象再提交一次即可。"
+                            title={t("tips.diagBoundary")}
+                            content={t("tips.diagBoundaryText")}
                         />
                     )}
                 </>
@@ -1414,7 +1461,9 @@ export const CodePilotAssistant = () => {
                 {visibleLines.length > 0 && (
                     <>
                         <div className="section-label">
-                            {round.entry === "diag" ? "要改的位置" : "逐行看"}
+                            {round.entry === "diag"
+                                ? t("head.lineNotesDiag")
+                                : t("head.lineNotesRead")}
                         </div>
                         <div className="line-notes">
                             {visibleLines.map((line, index) => (
@@ -1446,7 +1495,11 @@ export const CodePilotAssistant = () => {
 
                 {round.aside && (
                     <Tips
-                        title={round.entry === "diag" ? "再深一层" : "顺带一提"}
+                        title={
+                            round.entry === "diag"
+                                ? t("tips.deeper")
+                                : t("tips.aside")
+                        }
                         content={round.aside}
                         bulb={round.entry !== "diag"}
                     />
@@ -1460,7 +1513,7 @@ export const CodePilotAssistant = () => {
             return {
                 color: "#2F5597",
                 borderColor: "#2F5597",
-                label: "代码解释",
+                label: t("head.read"),
                 icon: (
                     <path d="M4 19.5A2.5 2.5 0 016.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z" />
                 ),
@@ -1470,7 +1523,7 @@ export const CodePilotAssistant = () => {
             return {
                 color: "var(--error)",
                 borderColor: "var(--error)",
-                label: "诊断结果",
+                label: t("head.diag"),
                 icon: (
                     <>
                         <circle cx="11" cy="11" r="7" />
@@ -1482,7 +1535,7 @@ export const CodePilotAssistant = () => {
         return {
             color: "var(--success)",
             borderColor: "var(--success)",
-            label: "回答 · 概念解释",
+            label: t("head.ask"),
             icon: <polyline points="20 6 9 17 4 12" />,
         };
     };
@@ -1524,7 +1577,9 @@ export const CodePilotAssistant = () => {
                 id={`round-${round.id}`}
             >
                 {kind === "follow" && (
-                    <div className="follow-tag">追问 {followNo}</div>
+                    <div className="follow-tag">
+                        {t("round.followTag", { n: followNo || 0 })}
+                    </div>
                 )}
 
                 <div className="user-bubble">
@@ -1563,7 +1618,7 @@ export const CodePilotAssistant = () => {
                     {round.suggestions && round.suggestions.length > 0 && (
                         <div className="follow-questions">
                             <div className="follow-questions-header">
-                                你可能接着想问：
+                                {t("head.suggestions")}
                             </div>
                             {round.suggestions.map((s, i) => (
                                 <div
@@ -1592,10 +1647,10 @@ export const CodePilotAssistant = () => {
                             <StarRating
                                 label={
                                     round.entry === "diag"
-                                        ? "这次诊断对你有帮助吗？"
+                                        ? t("rating.diag")
                                         : round.entry === "read"
-                                        ? "这个解释对你有帮助吗？"
-                                        : "这个回答对你有帮助吗？"
+                                        ? t("rating.read")
+                                        : t("rating.ask")
                                 }
                                 value={ratings[round.id] || 0}
                                 onRate={(value) => rate(round, value)}
@@ -1640,20 +1695,21 @@ export const CodePilotAssistant = () => {
                     <span>CodePilot</span>
                 </div>
                 <div className="nav-user">
+                    <LangSwitch />
                     <span
                         style={{
                             fontWeight: 500,
                             color: "var(--text-secondary)",
                         }}
                     >
-                        欢迎，{displayName}
+                        {t("nav.welcome", { name: displayName })}
                     </span>
                     <div className="user-avatar">
                         <img
                             src={`https://ui-avatars.com/api/?name=${(
                                 context?.user?.firstName || "S"
                             ).charAt(0)}&background=FF8C42&color=fff`}
-                            alt="用户"
+                            alt={t("nav.avatarAlt")}
                             style={{ width: "100%", height: "100%" }}
                         />
                     </div>
@@ -1674,9 +1730,8 @@ export const CodePilotAssistant = () => {
                                 color: "var(--text-secondary)",
                             }}
                         >
-                            三个入口
+                            {t("panel.entriesTitle")}
                         </h4>
-
                         {ENTRIES.map((entry) => (
                             <div
                                 key={entry}
@@ -1718,7 +1773,7 @@ export const CodePilotAssistant = () => {
                         ))}
 
                         <div className="entry-note">
-                            界面只提供这三个入口，每个入口单独记录本次对话。先判断自己的问题是概念不懂、代码读不懂，还是代码有错，再选对应入口。
+                            {t("panel.entryNote")}
                         </div>
                     </div>
 
@@ -1737,7 +1792,7 @@ export const CodePilotAssistant = () => {
                                 color: "var(--accent-primary)",
                             }}
                         >
-                            最近对话
+                            {t("panel.recentTitle")}
                         </h4>
                         {recent.length === 0 ? (
                             <div
@@ -1747,7 +1802,7 @@ export const CodePilotAssistant = () => {
                                     color: "var(--text-secondary)",
                                 }}
                             >
-                                暂无历史记录
+                                {t("panel.recentEmpty")}
                             </div>
                         ) : (
                             recent.map((item) => (
@@ -1756,10 +1811,12 @@ export const CodePilotAssistant = () => {
                                     key={item.id}
                                     onClick={() => {
                                         setActive(item.entry);
-                                        setInputs((prev) => ({
-                                            ...prev,
-                                            [item.entry]: item.question,
-                                        }));
+                                        if (item.question) {
+                                            setInputs((prev) => ({
+                                                ...prev,
+                                                [item.entry]: item.question,
+                                            }));
+                                        }
                                         window.scrollTo({
                                             top: 0,
                                             behavior: "smooth",
@@ -1772,7 +1829,11 @@ export const CodePilotAssistant = () => {
                                         cursor: "pointer",
                                     }}
                                 >
-                                    • {item.question}
+                                    •{" "}
+                                    {item.question ||
+                                        t("thread.codeOnly", {
+                                            label: ENTRY_META[item.entry].label,
+                                        })}
                                 </div>
                             ))
                         )}
@@ -1833,8 +1894,8 @@ export const CodePilotAssistant = () => {
                                                 }
                                             >
                                                 {editing[entry]
-                                                    ? "完成编辑"
-                                                    : "编辑代码"}
+                                                    ? t("top.doneEdit")
+                                                    : t("top.editCode")}
                                             </button>
                                         )}
                                         <span className="badge badge-gray">
@@ -1897,25 +1958,26 @@ export const CodePilotAssistant = () => {
                                                     setActive("ask");
                                                     setInputs((prev) => ({
                                                         ...prev,
-                                                        ask: "return 0 到底有什么用？不写会怎样？",
+                                                        ask: t("top.chipReturnAsk"),
                                                     }));
                                                 }}
-                                            >
-                                                示例：
-                                                <code>return 0</code>{" "}
-                                                到底有什么用？
-                                            </div>
+                                                dangerouslySetInnerHTML={{
+                                                    __html: inlineHtml(
+                                                        t("top.chipReturn")
+                                                    ),
+                                                }}
+                                            />
                                             <div
                                                 className="example-chip"
                                                 onClick={() => {
                                                     setActive("ask");
                                                     setInputs((prev) => ({
                                                         ...prev,
-                                                        ask: "帮我写一个完整的通讯录管理系统，要有增删改查。",
+                                                        ask: t("top.chipSystemAsk"),
                                                     }));
                                                 }}
                                             >
-                                                示例：帮我写一个完整的通讯录管理系统
+                                                {t("top.chipSystem")}
                                             </div>
                                         </div>
                                     )}
@@ -2019,7 +2081,9 @@ export const CodePilotAssistant = () => {
                             >
                                 <div className="thread-bar">
                                     <div className="thread-meta">
-                                        本次对话 · {groupsOf(entry).length} 轮
+                                        {t("thread.meta", {
+                                            n: groupsOf(entry).length,
+                                        })}
                                     </div>
                                     <div className="thread-actions">
                                         <button
@@ -2029,17 +2093,16 @@ export const CodePilotAssistant = () => {
                                             onClick={() => collapseAll(entry)}
                                         >
                                             {allFolded(entry)
-                                                ? "全部展开"
-                                                : "全部折叠"}
+                                                ? t("thread.expandAll")
+                                                : t("thread.collapseAll")}
                                         </button>
                                         <button
                                             className="btn-chip"
                                             type="button"
                                             onClick={() => newTopic(entry)}
                                         >
-                                            新提问
-                                        </button>
-                                    </div>
+                                            {t("thread.newTopic")}
+                                        </button>                                    </div>
                                 </div>
 
                                 {groupsOf(entry).map((group, gIndex) => {
@@ -2068,7 +2131,9 @@ export const CodePilotAssistant = () => {
                                                 }
                                             >
                                                 <span className="round-no">
-                                                    第 {gIndex + 1} 轮
+                                                    {t("thread.groupNo", {
+                                                        n: gIndex + 1,
+                                                    })}
                                                 </span>
                                                 <span
                                                     className="round-q"
@@ -2080,14 +2145,16 @@ export const CodePilotAssistant = () => {
                                                 />
                                                 {group.replies.length > 0 && (
                                                     <span className="round-count">
-                                                        含 {group.replies.length}{" "}
-                                                        次追问
+                                                        {t("thread.groupCount", {
+                                                            n: group.replies
+                                                                .length,
+                                                        })}
                                                     </span>
                                                 )}
                                                 <span className="round-toggle">
                                                     {foldedNow
-                                                        ? "展开"
-                                                        : "收起"}
+                                                        ? t("thread.expand")
+                                                        : t("thread.fold")}
                                                 </span>
                                             </div>
 
@@ -2127,7 +2194,7 @@ export const CodePilotAssistant = () => {
                                                     )}
                                                     onEmpty={() =>
                                                         showToast(
-                                                            "先写一句追问，或直接点上面的推荐问题"
+                                                            t("toast.followEmpty")
                                                         )
                                                     }
                                                     onFollow={(question) => {

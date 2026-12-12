@@ -1,6 +1,7 @@
 import { AlertModel } from "../models/alert";
 import { IUser } from "../models/user";
 import { openai } from "../utils/codex";
+import type { Lang } from "../codex-prompts/shared/language";
 
 /* ============================================================================
  * 提问护栏：区分三种提问
@@ -152,6 +153,84 @@ const C_WORDS = [
 
 const includesAny = (text: string, words: string[]) =>
     words.some((word) => text.indexOf(word) !== -1);
+
+/* 英文界面下推荐追问的锚定词表：与上面两份一一对应 */
+const OFF_TOPIC_WORDS_EN = [
+    "game",
+    "gaming",
+    "movie",
+    "film",
+    "tv series",
+    "anime",
+    "novel",
+    "celebrity",
+    "idol",
+    "gossip",
+    "dating",
+    "horoscope",
+    "food",
+    "travel",
+    "football",
+    "basketball",
+    "sports",
+    "music",
+    "singer",
+    "lottery",
+    "stock",
+    "house price",
+    "politics",
+    "news",
+];
+
+const C_WORDS_EN = [
+    "c language",
+    "cprogram",
+    "program",
+    "code",
+    "function",
+    "variable",
+    "pointer",
+    "array",
+    "loop",
+    "compile",
+    "compiler",
+    "memory",
+    "struct",
+    "string",
+    "file",
+    "input",
+    "output",
+    "type",
+    "syntax",
+    "algorithm",
+    "recursion",
+    "linked list",
+    "stack",
+    "queue",
+    "bitwise",
+    "preprocessor",
+    "buffer",
+    "debug",
+    "error",
+    "out of bound",
+    "address",
+    "parameter",
+    "argument",
+    "return value",
+    "operator",
+    "printf",
+    "scanf",
+    "malloc",
+    "free",
+    "sizeof",
+    "struct",
+    "include",
+    "return",
+    "while",
+    "for",
+    "if",
+    "main",
+];
 
 const isCAnchored = (text: string) =>
     includesAny(text.toLowerCase(), C_WORDS);
@@ -394,19 +473,52 @@ const FALLBACK_SUGGESTIONS: Record<string, string[]> = {
     ],
 };
 
+/* 英文界面的兜底追问：同样是课程内的通用问题 */
+const FALLBACK_SUGGESTIONS_EN: Record<string, string[]> = {
+    ask: [
+        "How would this look in real C code?",
+        "Which syntax rule is it most often confused with?",
+        "What does the compiler say if I get it wrong?",
+    ],
+    read: [
+        "Which line here is the easiest to get wrong?",
+        "Would the result change with a different phrasing?",
+        "How are these variables laid out in memory?",
+    ],
+    write: [
+        "What details matter when writing this in C?",
+        "How should invalid input be handled?",
+        "How would you split this into a few functions?",
+    ],
+};
+
 /** 推荐追问必须仍然围绕 C 编程：明显跑题的换成课程内的通用追问 */
 export const anchorSuggestions = (
     list: string[] | undefined,
-    entry: string = "ask"
+    entry: string = "ask",
+    lang: Lang = "zh"
 ) => {
-    const pool = FALLBACK_SUGGESTIONS[entry] || FALLBACK_SUGGESTIONS.ask;
+    const english = lang === "en";
+    const fallbacks = english ? FALLBACK_SUGGESTIONS_EN : FALLBACK_SUGGESTIONS;
+    const offTopicWords = english ? OFF_TOPIC_WORDS_EN : OFF_TOPIC_WORDS;
+    const cWords = english ? C_WORDS_EN : C_WORDS;
+
+    const pool = fallbacks[entry] || fallbacks.ask;
     const kept: string[] = [];
 
     (list || []).forEach((item) => {
         const text = (item || "").replace(/^\s*\d+[.、]\s*/, "").trim();
         if (!text) return;
-        if (text.length > 60) return;
-        if (includesAny(text, OFF_TOPIC_WORDS) && !isCAnchored(text)) return;
+        if (text.length > (english ? 90 : 60)) return;
+
+        const probe = english ? text.toLowerCase() : text;
+        const offTopic = includesAny(probe, offTopicWords);
+        const anchored = includesAny(
+            english ? probe : text.toLowerCase(),
+            cWords
+        );
+
+        if (offTopic && !anchored) return;
         if (kept.indexOf(text) !== -1) return;
         kept.push(text);
     });

@@ -3,12 +3,15 @@ import { useNavigate } from "react-router-dom";
 
 import { authLogin, authSignup } from "../api/api";
 import { connectSocket } from "../api/socket";
+import { LangSwitch } from "../components/lang-switch";
 import { AuthContext, SocketContext } from "../context";
+import { useLang } from "../i18n";
 
 /* 登录页：结构与视觉对齐论文原型 demo/index.html，逻辑接真实后端 */
 export const LoginPage = () => {
     const { setContext } = useContext(AuthContext);
     const { setSocket } = useContext(SocketContext);
+    const { t } = useLang();
     const navigate = useNavigate();
 
     const [mode, setMode] = useState<"login" | "register">("login");
@@ -24,11 +27,11 @@ export const LoginPage = () => {
         if (submitting) return;
 
         if (!username.trim() || !password) {
-            setError("请填写用户名和密码");
+            setError(t("login.errEmpty"));
             return;
         }
         if (mode === "register" && !firstName.trim()) {
-            setError("请填写姓名");
+            setError(t("login.errName"));
             return;
         }
 
@@ -45,8 +48,8 @@ export const LoginPage = () => {
                 if (!response.ok) {
                     setError(
                         mode === "login"
-                            ? "用户名或密码不正确"
-                            : "注册失败，用户名可能已被占用"
+                            ? t("login.errBad")
+                            : t("login.errSignup")
                     );
                     setSubmitting(false);
                     return;
@@ -59,7 +62,7 @@ export const LoginPage = () => {
                 navigate("/");
             })
             .catch(() => {
-                setError("网络异常，请稍后重试");
+                setError(t("login.errNet"));
                 setSubmitting(false);
             });
     };
@@ -67,26 +70,33 @@ export const LoginPage = () => {
     return (
         <div className="login-page">
             <div className="login-container glass-panel animate-fade-in">
+                <div className="login-lang">
+                    <LangSwitch />
+                </div>
                 <div className="login-left">
                     <div style={{ marginBottom: 36 }}>
                         <h2 style={{ fontSize: 28, marginBottom: 8 }}>
-                            {mode === "login" ? "欢迎回来 👋" : "创建账户"}
+                            {mode === "login"
+                                ? t("login.welcomeBack")
+                                : t("login.createAccount")}
                         </h2>
                         <p style={{ color: "var(--text-secondary)" }}>
                             {mode === "login"
-                                ? "用课程账号登录，开始本周的编程练习"
-                                : "填写下面的信息，完成课程账号注册"}
+                                ? t("login.subLogin")
+                                : t("login.subRegister")}
                         </p>
                     </div>
 
                     <form onSubmit={submit}>
                         {mode === "register" && (
                             <div className="input-group">
-                                <label className="input-label">姓名</label>
+                                <label className="input-label">
+                                    {t("login.name")}
+                                </label>
                                 <input
                                     type="text"
                                     className="input-field"
-                                    placeholder="请输入姓名"
+                                    placeholder={t("login.namePh")}
                                     value={firstName}
                                     onChange={(e) => setFirstName(e.target.value)}
                                 />
@@ -95,11 +105,13 @@ export const LoginPage = () => {
 
                         {mode === "register" && (
                             <div className="input-group">
-                                <label className="input-label">班级 / 备注（可选）</label>
+                                <label className="input-label">
+                                    {t("login.classLabel")}
+                                </label>
                                 <input
                                     type="text"
                                     className="input-field"
-                                    placeholder="例如：2023 级 1 班"
+                                    placeholder={t("login.classPh")}
                                     value={lastName}
                                     onChange={(e) => setLastName(e.target.value)}
                                 />
@@ -108,12 +120,12 @@ export const LoginPage = () => {
 
                         <div className="input-group">
                             <label className="input-label">
-                                {mode === "login" ? "学号 / 用户名" : "学号 / 用户名"}
+                                {t("login.username")}
                             </label>
                             <input
                                 type="text"
                                 className="input-field"
-                                placeholder="请输入学号"
+                                placeholder={t("login.usernamePh")}
                                 value={username}
                                 autoComplete="username"
                                 onChange={(e) => setUsername(e.target.value)}
@@ -121,7 +133,9 @@ export const LoginPage = () => {
                         </div>
 
                         <div className="input-group">
-                            <label className="input-label">密码</label>
+                            <label className="input-label">
+                                {t("login.password")}
+                            </label>
                             <input
                                 type="password"
                                 className="input-field"
@@ -155,10 +169,10 @@ export const LoginPage = () => {
                             disabled={submitting}
                         >
                             {submitting
-                                ? "请稍候…"
+                                ? t("login.wait")
                                 : mode === "login"
-                                ? "登录"
-                                : "注册并登录"}
+                                ? t("login.login")
+                                : t("login.register")}
                             <svg
                                 className="icon"
                                 fill="none"
@@ -182,7 +196,9 @@ export const LoginPage = () => {
                                 fontSize: 14,
                             }}
                         >
-                            {mode === "login" ? "还没有账号？" : "已经有账号？"}
+                            {mode === "login"
+                                ? t("login.noAccount")
+                                : t("login.hasAccount")}
                         </span>
                         <button
                             type="button"
@@ -192,7 +208,9 @@ export const LoginPage = () => {
                                 setError("");
                             }}
                         >
-                            {mode === "login" ? "用课程邀请码注册" : "返回登录"}
+                            {mode === "login"
+                                ? t("login.toRegister")
+                                : t("login.toLogin")}
                         </button>
                     </div>
 
@@ -211,7 +229,7 @@ export const LoginPage = () => {
                                 lineHeight: 1.8,
                             }}
                         >
-                            仅供课程教学使用 · 交互记录用于教学研究
+                            {t("login.notice")}
                             <br />
                             &copy; 2026 CodePilot
                         </p>
@@ -286,9 +304,8 @@ export const LoginPage = () => {
                                 lineHeight: 1.8,
                             }}
                         >
-                            为 C 语言课堂设计的受限型 GenAI 助手
+                            {t("login.tagline")}
                         </p>
-
                         <div
                             style={{
                                 textAlign: "left",
@@ -326,7 +343,7 @@ export const LoginPage = () => {
                                     ></path>
                                 </svg>
                                 <span>
-                                    只有三个固定入口：概念问答、代码理解、错误诊断
+                                    {t("login.bullet1")}
                                 </span>
                             </div>
                             <div
@@ -355,7 +372,7 @@ export const LoginPage = () => {
                                     ></path>
                                 </svg>
                                 <span>
-                                    要完整代码的请求会被降级为步骤与伪代码
+                                    {t("login.bullet2")}
                                 </span>
                             </div>
                             <div
@@ -380,7 +397,7 @@ export const LoginPage = () => {
                                     ></path>
                                 </svg>
                                 <span>
-                                    每次回答附举例、三个追问与 1–5 分评分
+                                    {t("login.bullet3")}
                                 </span>
                             </div>
                         </div>
