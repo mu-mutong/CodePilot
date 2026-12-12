@@ -1356,3 +1356,113 @@ td code {
     right: 20px;
     z-index: 20;
 }
+
+/* ------------------- 回答正文：对齐论文原型的排版 -------------------
+ * 原型的「分段看 / 问题一 · 第 7 行 / 修正方向」是深色加粗小标题，
+ * 正文里的「第 1–4 行：」也加粗，徽章是浅底小药丸，跟早期灰色 13px
+ * 小标签完全不同。这里统一收口，概念问答与两类代码回答共用。
+ */
+.answer-lead {
+    font-size: 14px;
+    line-height: 1.9;
+    color: #3A3A3A;
+    margin-bottom: 4px;
+}
+
+.section-block {
+    margin-top: 18px;
+}
+
+.section-label {
+    font-size: 13.8px;
+    font-weight: 700;
+    color: #333;
+    letter-spacing: .2px;
+    margin: 0 0 8px;
+}
+
+.section-badge-row {
+    margin: -2px 0 8px;
+}
+
+.section-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 5px;
+    font-size: 11.5px;
+    line-height: 1.6;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.section-badge.is-error {
+    background: #FCEAE7;
+    color: #C0442F;
+}
+
+.section-badge.is-warn {
+    background: #FDF1E3;
+    color: #B06A24;
+}
+
+.section-text {
+    margin: 0 0 8px;
+    font-size: 14px;
+    line-height: 1.88;
+    color: #3A3A3A;
+}
+
+.section-text strong.lead {
+    font-weight: 700;
+    color: #2E2E2E;
+}
+
+/* 用法小样例：浅蓝徽章 + 右侧函数名，跟原型一致 */
+.sample-tag {
+    background: #E9F1FB;
+    color: #3A6EA5;
+}
+
+.sample-name {
+    margin-left: auto;
+    color: #8B8B8B;
+}
+
+.sample-card {
+    border: 1px dashed #E7DCC2;
+    background: #FFFDF7;
+}
+
+.sample-code {
+    background: #FBF6E9;
+}
+
+/* 老记录没有分段，只能退回逐行列表；收紧行高，别再一行一个大气泡 */
+.line-notes {
+    gap: 6px;
+    margin: 4px 0 12px;
+}
+
+.line-note {
+    padding: 6px 10px;
+    gap: 2px;
+    background: #FCFAF3;
+    border-left: 2px solid var(--accent-secondary);
+    border-radius: 6px;
+}
+
+.line-note code {
+    font-size: 12.5px;
+}
+
+.line-note span {
+    font-size: 13.5px;
+    line-height: 1.75;
+    color: #4A4A4A;
+}
+
+/* 推荐追问：原型是「你可能接着问：」加一排小药丸 */
+.follow-questions-header {
+    font-size: 12.5px;
+    color: #8A8A8A;
+}

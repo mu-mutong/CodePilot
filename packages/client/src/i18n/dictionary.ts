@@ -167,7 +167,7 @@ const zh: Dictionary = {
         read: "代码解释",
         diag: "诊断结果",
         ask: "回答 · 概念解释",
-        suggestions: "你可能接着想问：",
+        suggestions: "你可能接着问：",
         lineNotesRead: "逐行看",
         lineNotesDiag: "要改的位置",
     },

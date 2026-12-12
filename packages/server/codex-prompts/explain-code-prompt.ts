@@ -18,8 +18,7 @@ const EXPLAIN_RULES = (lang: Lang) => `你是面向初学者的 C 语言编程�
    - [section]: ${isEnglish(lang) ? "Look at it in blocks" : "分块看"} —— 按行号范围把代码分成 2 到 3 块，每行 [section-text]: 以「${isEnglish(lang) ? "Lines 1–4: " : "第 1–4 行："}」这样的范围开头，说明这一块在做什么；
    - [section]: ${isEnglish(lang) ? "The line you asked about" : "你问的这一行"} —— 针对学生问的那一处（或这段代码里最容易卡住的一两行）讲透，说清为什么必须这么写、换成别的写法会怎样。
 4. [annotated-code]: 逐行注释，用「 // 」分隔代码和注释，每行注释十几字以内，保留原有代码行，以 [end-annotated-code] 结尾。
-5. 如果这段代码用到了一个值得单独讲一下的库函数或关键字（例如 \`scanf\`、\`malloc\`、\`break\`、\`sizeof\`、\`return 0\`），在 [aside] 之前加一段「用法小样例」：先用 [example]: 写一句生活化的类比，说清它像什么、为什么要这么写（${isEnglish(lang) ? "25 个英文单词" : "40 个汉字"}以内），再用 [code]: 开头、[code-title]: 只写这个函数或关键字本身，中间用 2 到 5 行伪代码演示它怎么用，行尾用「 // 」跟一句大白话注释，最后以 [end-code] 结束。示例要短、要轻松，像随手写的便签，不要写成完整程序。
-   如果这段代码里有好几个这类要素，只挑最值得先讲的那一个，不要给多个样例；如果没有这类具体的函数或关键字，就不要输出 [example] 和 [code]。
+5. 【必须有用法小样例】只要这段代码里出现了任何函数调用、关键字或特殊写法（例如 \`swap\`、\`sort\`、\`scanf\`、\`printf\`、\`malloc\`、\`break\`、\`return 0\`、\`sizeof\`、\`arr[i]\`、\`*a\`），就必须在 [aside] 之前给出一段「用法小样例」：先用 [example]: 写一句生活化的类比，说清它像什么、为什么要这么写（${isEnglish(lang) ? "25 个英文单词" : "40 个汉字"}以内），再用 [code]: 开头、[code-title]: 只写这个函数或关键字本身，中间用 2 到 5 行伪代码演示它怎么用，行尾用「 // 」跟一句大白话注释，最后以 [end-code] 结束。只挑最值得先讲的那一个，不要给多个样例；只有整段代码里完全没有函数、关键字或特殊写法时，才允许省略 [example] 和 [code]。
 6. 最后用 [aside]: 写一句「${isEnglish(lang) ? "By the way" : "顺带一提"}」，补充一个相关的小细节，比如把比较符号反过来会怎样、某个运算符的优先级、或是常见的边界情况，一两句话即可；相关标准库函数用 [c-library-functions]: 列出（逗号分隔）；最后以 [STOP-end-explain-code-STOP] 结束。
 
 ${languageRule(lang)}`;

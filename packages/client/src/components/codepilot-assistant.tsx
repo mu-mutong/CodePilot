@@ -219,6 +219,21 @@ const inlineHtml = (text: string) =>
         .replace(/`([^`]+)`/g, "<code>$1</code>")
         .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 
+/* 「第 1–4 行：」「第 7 行」这类行号开头在原型里是加粗的，
+   分段正文和「修正方向」的条目都靠它做视觉锚点 */
+const leadBoldHtml = (text: string) => {
+    const match = /^(第[^：:，。；;]{1,12}行)([：:]\s*)?/.exec(text || "");
+
+    if (!match) return inlineHtml(text);
+
+    const head = escapeHtml(match[1]);
+    const rest = (text || "").slice(match[0].length);
+
+    return `<strong class="lead">${head}${match[2] ? "：" : ""}</strong>${inlineHtml(
+        rest
+    )}`;
+};
+
 /** 把回答文本转成与原型一致的段落 / 列表 / 代码块 */
 const answerToHtml = (text: string) => {
     if (!text) return "";
@@ -1486,7 +1501,7 @@ export const CodePilotAssistant = () => {
             return (
                 <>
                     <div
-                        style={{ lineHeight: 1.85, fontSize: 14.5 }}
+                        className="answer-lead"
                         dangerouslySetInnerHTML={{
                             __html: answerToHtml(round.answer || ""),
                         }}
@@ -1530,7 +1545,7 @@ export const CodePilotAssistant = () => {
                         两者都要能显示，否则追问会只剩一个空壳 */}
                     {(round.explanation || round.answer) && (
                         <div
-                            style={{ lineHeight: 1.85, fontSize: 14.5 }}
+                            className="answer-lead"
                             dangerouslySetInnerHTML={{
                                 __html: answerToHtml(
                                     round.explanation || round.answer || ""
@@ -1540,15 +1555,24 @@ export const CodePilotAssistant = () => {
                     )}
 
                     {sections.map((section, sIndex) => (
-                        <div key={sIndex}>
+                        <div className="section-block" key={sIndex}>
                             {section.label && (
                                 <div className="section-label">
                                     {section.label}
                                 </div>
                             )}
                             {section.badge && (
-                                <div style={{ marginBottom: 8 }}>
-                                    <span className="badge badge-amber">
+                                <div className="section-badge-row">
+                                    <span
+                                        className={
+                                            "section-badge" +
+                                            (/运行时|编译|崩溃|runtime|compile|undefined|memory/i.test(
+                                                section.badge
+                                            )
+                                                ? " is-error"
+                                                : " is-warn")
+                                        }
+                                    >
                                         {section.badge}
                                     </span>
                                 </div>
@@ -1556,13 +1580,9 @@ export const CodePilotAssistant = () => {
                             {section.paragraphs.map((text, pIndex) => (
                                 <p
                                     key={pIndex}
-                                    style={{
-                                        marginBottom: 10,
-                                        lineHeight: 1.85,
-                                        fontSize: 14.5,
-                                    }}
+                                    className="section-text"
                                     dangerouslySetInnerHTML={{
-                                        __html: inlineHtml(text),
+                                        __html: leadBoldHtml(text),
                                     }}
                                 />
                             ))}
@@ -1627,7 +1647,7 @@ export const CodePilotAssistant = () => {
             const intro = round.explanation || round.answer || "";
             return intro ? (
                 <div
-                    style={{ lineHeight: 1.85, fontSize: 14.5 }}
+                    className="answer-lead"
                     dangerouslySetInnerHTML={{ __html: answerToHtml(intro) }}
                 />
             ) : (
@@ -1639,7 +1659,7 @@ export const CodePilotAssistant = () => {
             <div>
                 {(round.explanation || round.answer) && (
                     <div
-                        style={{ lineHeight: 1.85, fontSize: 14.5 }}
+                        className="answer-lead"
                         dangerouslySetInnerHTML={{
                             __html: answerToHtml(
                                 round.explanation || round.answer || ""

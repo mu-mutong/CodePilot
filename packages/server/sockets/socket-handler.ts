@@ -508,7 +508,16 @@ async function explainCode(
         }
     );
 
-    if (res.lines && res.lines.length > 0) {
+    /* 推荐追问挂在「分块看 / 你问的这一行」这种分段式回答下面。
+       分段式回答不一定有 [annotated-code]（新格式已经不再输出逐行注释），
+       所以不能拿 lines 当判断条件，否则推荐追问永远不出现。 */
+    const hasAnswerBody =
+        !!res.explanation ||
+        !!res.example ||
+        (res.sections && res.sections.length > 0) ||
+        (res.lines && res.lines.length > 0);
+
+    if (hasAnswerBody) {
         const suggestPrompt = suggestExplainCode(
             formattedCode.substring(0, 2500),
             lang
