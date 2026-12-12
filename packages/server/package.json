@@ -59,6 +59,6 @@
     },
     "scripts": {
         "start": "tsc && node dist/server.js",
-        "dev": "nodemon server.ts"
+        "dev": "nodemon --watch . --ext ts --exec \"ts-node -T server.ts\""
     }
 }

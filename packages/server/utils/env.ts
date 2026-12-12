@@ -1,6 +1,11 @@
+import path from "path";
+
 import { config } from "dotenv";
 
+/* 先读当前工作目录的 .env（npm run dev / cd packages/server 启动），
+   再兜底读 packages/server/.env（从仓库根目录直接跑 ts-node 时也能找到） */
 config();
+config({ path: path.resolve(__dirname, "../.env") });
 
 const dev = process.env.NODE_ENV !== "production";
 

@@ -72,7 +72,7 @@ Socket.IO handler（Express）
 | 数据库 | MongoDB（Mongoose） |
 | 大模型 | OpenAI Node SDK，`baseURL` 指向 DeepSeek，模型 `deepseek-chat` |
 | 代码格式化 | clang-format（不可用时自动降级） |
-| 工程 | Lerna + Yarn workspaces（monorepo） |
+| 工程 | Lerna + npm workspaces（monorepo，锁文件为 `package-lock.json`） |
 
 ```
 code-aid/
@@ -102,26 +102,33 @@ code-aid/
 
 ## 5. 本地运行
 
+这一节是按"从零 clone 到能提问"的顺序写的，每一步都在 Windows + Node 22 上实测过。
+
 ### 前置
 
-- Node.js 18+
-- MongoDB（本机 27017 即可，默认不需要账号密码）
-- clang-format（可选：代码理解 / 错误诊断会先用它格式化代码，没装会自动降级，不影响功能）
+- **Node.js 18+**（实测 v22.23.4；低于 18 会缺 `fetch` 等能力）
+- **MongoDB**，本机 `27017` 即可，默认不需要账号密码
+  - 必须先启动：后端连不上库时只会打一行 `[Terminating] Error connecting to MongoDB`，进程不退出、端口也不会监听，看起来就像"启动没反应"
+  - 检查：`mongosh --eval "db.runCommand({ping:1})"`，或用 `netstat -ano | findstr :27017`
+- **clang-format**（可选）：代码理解 / 错误诊断会先用它格式化 C 代码，没装会自动降级用原始代码，不影响功能
 
 ```bash
 npm i -g clang-format          # 或 winget install LLVM.LLVM / brew install clang-format
 ```
 
-### 安装
+### 安装依赖（用 npm）
 
 ```bash
 git clone https://github.com/mu-mutong/CodePilot.git
 cd CodePilot
-yarn install                   # 或 npm install --workspaces
+npm ci                # 按 package-lock.json 精确安装，实测 58 秒 / 1983 个包
 ```
 
-> 仓库内的 `yarn.lock` 目前处于损坏状态，`yarn add` 会失败。补装依赖时可用
-> `npm i --prefix packages/server --no-save --no-package-lock <包名>`，避免污染 lock 文件。
+几点说明：
+
+- **请用 `npm ci`，不要用 `npm install --workspaces`**。后者只装两个子包、不装根依赖，`lerna` 会缺失，`npm run dev` 直接报找不到命令。
+- 这个仓库**不使用 yarn**：`package-lock.json` 是唯一锁文件，`lerna.json` 的 `npmClient` 也是 `npm`。不要执行 `yarn install`，它没有锁可依，会自己重新解析一套版本。
+- 需要新增依赖时按 workspace 指定，避免写到根上：`npm install <包名> -w packages/server`。
 
 ### 配置环境变量
 
@@ -130,28 +137,68 @@ cp packages/server/.env.example packages/server/.env
 cp packages/client/.env.example packages/client/.env
 ```
 
-然后编辑 `packages/server/.env`，至少填 `OPENAI_API_KEY`（DeepSeek 的 key）。
+两个文件都要有，少了任何一个都会在启动时报错：
+
+| 文件 | 必须确认的项 | 缺失时的表现 |
+| --- | --- | --- |
+| `packages/server/.env` | `OPENAI_API_KEY` 填自己的 DeepSeek key；`OPENAI_ORG_ID` 留空但**不能删这一行** | 启动即抛 `OPENAI_ORG_ID not set in .env`（代码检查的是"变量存在"，不看值）；key 错则提问时报鉴权失败 |
+| `packages/client/.env` | `VITE_DEV_API_URL=http://localhost:30001` | 前端启动即抛 `VITE_DEV_API_URL not set in .env`，页面白屏 |
+
+其余变量（会话、令牌、CORS 白名单、端口）按模板默认值即可跑起来；每一项的含义见第 6 节。
 
 ### 启动
 
 ```bash
-yarn dev            # 前后端一起起
+npm run dev           # 用 lerna 并行拉起前后端
 ```
 
-或者分开：
+成功时日志里会出现这两行，缺一不可：
+
+```
+client:   vite v2.9.10 dev server running at:  http://localhost:3000/
+server:   Express server listening at http://localhost:30001
+```
+
+也可以分开起（调试单侧时更方便，各开一个终端）：
 
 ```bash
-node_modules/.bin/ts-node -T packages/server/server.ts                        # 后端 → http://localhost:30001
-node_modules/.bin/vite --port 3000 --config packages/client/vite.config.ts    # 前端 → http://localhost:3000
+cd packages/server && ../../node_modules/.bin/ts-node -T server.ts      # 后端 → http://localhost:30001
+cd packages/client && ../../node_modules/.bin/vite --port 3000          # 前端 → http://localhost:3000
 ```
 
-打开 <http://localhost:3000/login>。账号需要先在库里存在，也可以用注册接口自建：
+> 注意要先 `cd` 进各自目录：前端靠 `packages/client/.env` 取接口地址，后端靠 `packages/server/.env` 取配置。后端现在也支持从仓库根目录直接 `ts-node -T packages/server/server.ts`（会自己按文件位置找 `.env`），但前端从根目录起会找不到 `index.html`，不建议那样跑。
+
+> **端口是字符串拼接，不是加法**：代码里写的是 `PORT_PREFIX + NODE_APP_INSTANCE`，默认 `"3000" + "1"` 得到 `30001`。把 `NODE_APP_INSTANCE` 改成 `2` 会得到 `30002`，而不是 3001。
+
+### 建第一个账号
+
+账号需要先在库里存在，用注册接口自建（`firstName` 必填，用户名唯一）：
 
 ```bash
 curl -X POST http://localhost:30001/api/auth/signup \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"123456","firstName":"同学"}'
 ```
+
+成功返回 `{"success":true,"token":"…","user":{…}}`；重复用户名会返回 `UserExistsError`。然后打开 <http://localhost:3000/login> 用这个账号登录。
+
+### 跑通自检（四步）
+
+1. `curl -i http://localhost:30001` 能拿到响应（404 也算，说明端口在监听）→ 后端起来了
+2. 打开 `http://localhost:3000/login`，能用刚注册的账号登进去 → 前端 + 跨域配置正常
+3. 概念问答里随便问一句（例如"`printf` 里的 `%d` 是什么意思？"）→ 10 秒内出现正文、推荐追问、评分条
+4. 页面右上角能看到自己的名字 → 登录态与 socket 连接正常
+
+### 常见启动失败
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| 后端日志只有 `[Terminating] Error connecting to MongoDB`，30001 无监听 | MongoDB 没启动 | 启动 mongod / 确认 `MONGODB_URI` 指向的实例在跑 |
+| `npm run dev` 报 `lerna: command not found` | 用了 `npm install --workspaces` | 改用 `npm ci` |
+| 前端白屏，控制台 `VITE_DEV_API_URL not set in .env` | `packages/client/.env` 缺失 | 复制模板并填 `http://localhost:30001` |
+| 后端启动即抛 `… not set in .env` | `.env` 缺必填项（常见是 `OPENAI_ORG_ID` 被删掉） | 补齐模板里的全部键 |
+| 登录点了没反应 / 请求被 CORS 拦 | 前端不在白名单里 | `WHITELISTED_DOMAINS` 要包含 `http://localhost:3000` |
+| 提问一直转圈 | 后端没监听，或 key 无效 | 看 30001 是否在线、看后端日志的鉴权错误 |
 
 ---
 
@@ -163,14 +210,15 @@ curl -X POST http://localhost:30001/api/auth/signup \
 | --- | --- |
 | `MONGODB_URI` | MongoDB 连接串，默认 `mongodb://localhost:27017/code-aid` |
 | `OPENAI_API_KEY` | DeepSeek API Key，**只放这里，不要写进代码** |
+| `OPENAI_ORG_ID` | DeepSeek 用不到，但代码会检查它是否存在，**模板里留空即可，不要删行** |
 | `BASE_URL` | 模型接口地址，默认 `https://api.deepseek.com` |
 | `SESSION_EXPIRY` | 会话有效期（秒） |
 | `REFRESH_TOKEN_EXPIRY` | 刷新令牌有效期（秒） |
 | `REFRESH_TOKEN_SECRET` / `JWT_SECRET` / `COOKIE_SECRET` | 签名密钥，请自行改成随机串 |
-| `PORT_PREFIX` + `NODE_APP_INSTANCE` | 后端端口 = 两者之和，如 3000 + 1 = 30001 |
+| `PORT_PREFIX` + `NODE_APP_INSTANCE` | 后端端口 = 两者**字符串拼接**，如 `"3000" + "1"` = `30001` |
 | `WHITELISTED_DOMAINS` | 允许跨域的前端地址，逗号分隔 |
 | `CLANG_FORMAT_PATH` | clang-format 绝对路径；留空则从 PATH 查找 |
-| `VITE_DEV_API_URL` | 后端地址（供前端开发环境使用） |
+| `VITE_DEV_API_URL` | 后端地址（供前端开发环境使用；服务端模板里也有这一行，但实际由前端 `.env` 生效） |
 
 `packages/client/.env`：
 
@@ -288,7 +336,8 @@ curl -X POST http://localhost:30001/api/auth/signup \
 - `utils/env.ts` 中 `JWT_SECRET` 实际取自 `SESSION_EXPIRY`，这是历史遗留的赋值错误，尚未修复；在此之前请把 `SESSION_EXPIRY` 当作 JWT 签名密钥来理解。
 - 后端没有 `fix-code-reply`，错误诊断的追问按一次新的诊断提交处理；前端把它归到同一轮窗口里显示，评分写它自己的记录 id。
 - 敏感提问提醒只做了后端接口，还没有教师端界面：`GET /api/admin/alerts` 需要以 `role="admin"` 的账号调用，库里默认账号是普通学生角色。
-- `yarn.lock` 损坏，暂时只能绕开 yarn 安装依赖。
+- 只支持 npm 安装。原来的 `yarn.lock` 语法损坏（yarn 解析到第 10079 行直接报 `Invalid value type`），已从仓库移除，`lerna.json` 也改成 `npmClient: "npm"`；用 yarn 会绕过 `package-lock.json` 重新解析一套版本，不保证能复现。
+- `utils/env.ts` 把 `OPENAI_ORG_ID` 作为必填项检查，但 DeepSeek 接口并不需要它；模板里留空即可，不要删除这一行。
 - 前端只做了本地开发配置，生产构建与部署（CSP、缓存、反向代理）尚未配置。
 
 ---
