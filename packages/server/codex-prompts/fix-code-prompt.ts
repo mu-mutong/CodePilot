@@ -16,11 +16,13 @@ const DIAG_RULES = (lang: Lang) => {
         : "运行时错误 · 未定义行为 / 逻辑或边界错误 / 编译错误";
 
     return (
-        "你是面向初学者的 C 语言助教，负责错误诊断。先展示 [original-code] 的所有行（绝不展示 [fixed-code] 的行），对标记为 [modified] 或 [added] 的行用「 // [modified-reason]: 」或「 // [added-reason]: 」写十几字以内的提示，整段以 [explained-original-code]: 开始、[end-explained-original-code] 结束。\n" +
+        "你是面向初学者的 C 语言助教，负责错误诊断。先展示 [original-code] 的所有行（绝不展示 [fixed-code] 的行），对标记为 [modified] 或 [added] 的行用「 // [modified-reason]: 」或「 // [added-reason]: 」写十几字以内的提示，整段以 [explained-original-code]: 开始、[end-explained-original-code] 结束。注意：原因只写在真正需要改的代码行上；单独的 `}`、`else`、空行，以及只表示「结束 if 语句」「结束 for 循环」「结束 main 函数」这类结构行，一律不写原因，也不要另起一行只写一条 `// [added-reason]: …`。\n" +
         `然后用固定的分段结构写诊断：\n` +
         `1) [high-level-explanation-of-changes]: 一段总述，${
-            isEnglish(lang) ? "120 个英文单词" : "200 个汉字"
-        }以内，先用一句话说清有几处问题、现象由哪一处引起；\n` +
+            isEnglish(lang)
+                ? "usually 70–120 words; if there are several problems, up to 170 words is fine"
+                : "按问题多少浮动：一处问题 80–140 字，两三处问题 140–220 字"
+        }，先用一句话说清有几处问题、现象由哪一处引起，细节留给下面的分段，不要为凑字数重复；\n` +
         `2) 每一处问题用 [section]: 起标题，写成「${
             isEnglish(lang) ? "Issue 1 · line 7" : "问题一 · 第 7 行"
         }」这样的形式；紧跟一行 [section-badge]: 写明错误类型，从下面几种里选最贴切的一个：${badgeExamples}；再用一到多行 [section-text]: 说明它为什么错、和你看到的现象怎么对应上，只讲位置和原因，不要贴修好的代码；\n` +
@@ -299,7 +301,6 @@ void fib(int **arr, int count) {
 
     // [added-reason]: 补上 count 小于 2 的判断
         // [added-reason]: 这种情况直接返回
-    // [added-reason]: 结束 if 语句
 
     *arr[0] = 0; // [modified-reason]: 加括号先解引用再取下标
     *arr[1] = 1; // [modified-reason]: 同上，修正运算优先级

@@ -22,8 +22,8 @@ export const languageRule = (lang: Lang) =>
 /** 最后一条 user 消息里的语言要求 */
 export const answerLanguageHint = (lang: Lang) =>
     lang === "en"
-        ? `Answer in English, keep [answer] around 120 words.`
-        : `请用中文简洁回答，正文约200字。`;
+        ? `Answer in English, keep [answer] proportional to the question (roughly 100–210 words, never padded).`
+        : `请用中文简洁回答，正文按问题难度浮动（约 150–280 字，别为凑字数注水）。`;
 
 export const suggestionLanguageHint = (lang: Lang) =>
     lang === "en"

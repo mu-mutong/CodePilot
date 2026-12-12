@@ -335,20 +335,30 @@ export const diffFixedCodeParser = (txt: string) => {
 
     obj.rawExplainedLines = obj.rawExplainedLines.trim();
 
-    obj.lines = obj.rawExplainedLines.split("\n").map((line: string) => {
-        let splitter = " // [modified-reason]: ";
+    obj.lines = obj.rawExplainedLines
+        .split("\n")
+        .map((line: string) => {
+            let splitter = " // [modified-reason]: ";
 
-        if (line.includes("// [added-reason]: ")) {
-            splitter = " // [added-reason]: ";
-        }
+            if (line.includes("// [added-reason]: ")) {
+                splitter = " // [added-reason]: ";
+            }
 
-        const [code, explanation] = line.split(splitter);
+            const [code, explanation] = line.split(splitter);
 
-        return {
-            code,
-            explanation,
-        };
-    });
+            return {
+                code,
+                explanation,
+            };
+        })
+        /* 只要真正有代码、也有原因的行。模型有时会给 `}`、`else` 这类结构行
+           单独写一行「// [added-reason]: 结束 if 语句」，那行没有代码，
+           对「要改的位置」没有意义，落库前就丢掉。 */
+        .filter(
+            (line: { code?: string; explanation?: string }) =>
+                (line.code || "").trim().length > 0 &&
+                (line.explanation || "").trim().length > 0
+        );
 
     const extra = sectionsParser(stripPseudoBlock(r));
     const sample = codeBlockParser(r);

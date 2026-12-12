@@ -1440,9 +1440,30 @@ export const CodePilotAssistant = () => {
         const visibleLines =
             round.entry === "diag"
                 ? (round.lines || []).filter(
-                      (line) => (line.explanation || "").trim().length > 0
+                      (line) =>
+                          (line.explanation || "").trim().length > 0 &&
+                          // 逐行说明只留真正有代码的行：模型有时会给
+                          // 「结束 if 语句」「结束 main 函数」这类结构行单独写原因，
+                          // 甚至只写一行注释、没有代码，这些都不该出现在「要改的位置」里
+                          (line.code || "").trim().length > 0
                   )
                 : round.lines || [];
+
+        /* 诊断的正文以 [section] 分段为准。流式时 [explained-original-code]
+           会先到、分段后到，如果这时先渲染逐行列表，分段一到整块消失，
+           看起来就是「闪一下没了」。所以诊断只在收口后、且模型确实没给分段时，
+           才回退到逐行列表；流式期间只跟着总述出字。 */
+        if (round.entry === "diag" && !round.finished) {
+            const intro = round.explanation || round.answer || "";
+            return intro ? (
+                <div
+                    style={{ lineHeight: 1.85, fontSize: 14.5 }}
+                    dangerouslySetInnerHTML={{ __html: answerToHtml(intro) }}
+                />
+            ) : (
+                <div className="answer-loading">{t("round.loading")}</div>
+            );
+        }
 
         return (
             <div>

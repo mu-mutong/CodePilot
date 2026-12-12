@@ -35,7 +35,7 @@ Both the login page and the signed-in interface carry a `中文 | EN` switch, sh
 
 An answer is not a block of plain text; it is rendered in a fixed structure:
 
-- **Body**: roughly 200 Chinese characters (about 120 English words in English), conversational, light on jargon
+- **Body**: roughly 150–280 Chinese characters (about 100–210 English words), varying with difficulty, conversational, light on jargon
 - **Sections**: headings such as `Issue 1 · line 7`, each with an error-type badge (for example "Runtime error · undefined behaviour")
 - **Extra note**: called "A quick example" in Concept Q&A, "By the way" in Code Reading and "One level deeper" in Error Diagnosis — always one related point that connects the concept to something the student already knows
 - **Code**: read-only syntax highlighting (keywords / strings / numbers / function names / preprocessor directives) with line numbers; lines that were diagnosed get a pale red background
@@ -71,6 +71,23 @@ Key points:
 - **Classification is a side channel**: `question-guard` has a 6-second timeout and falls back to keywords, then to "treat it as a normal question", so a failed classification never ruins an answer.
 - **Fragments do not overwrite each other**: a streaming patch only carries the fields it actually brought, so a later fragment cannot wipe an earlier one.
 - **A failure only affects that round**: every handler is `await`ed inside `try/catch`, and an error emits `{type:"error"}` followed by `done`, so one bad generation never takes the process down.
+
+### Measured latency and answer length
+
+On a local machine (`localhost`) against the real `deepseek-chat`, timed end to end in headless Chrome (creating the record, streaming, rendering), averaged over several rounds per entry:
+
+| Entry | First characters | Round finished | Body length |
+| --- | --- | --- | --- |
+| Concept Q&A (Chinese) | 0.76 s (0.53–1.08) | 2.44 s (2.16–2.67) | 104–186 characters, 128–221 with the example |
+| Concept Q&A (English) | 0.43 s | 2.46 s | 133 words (100–150 band) |
+| In-card follow-up | 0.98 s | 2.27 s | 90–150 characters |
+| Code reading | ~0.65 s | 2.97 s (2.26–4.09) | summary 75–78 characters, 292–302 including sections |
+| Error diagnosis | 2.11 s (1.51–2.65) | 3.66 s (2.80–4.11) | summary 50–53 characters, 203–267 including sections |
+
+Two notes:
+
+- **Diagnosis shows text late by design**: it first asks the model for the fixed code (no visible text in that pass), then for the summary and sections, so characters only start arriving in the second pass.
+- **Length is a range, not a fixed quota**: 150–200 characters for a simple concept, 200–280 when a cause, steps or a comparison must be explained (hard cap 300); 100–150 / 150–210 words in English; the summary of code reading and diagnosis is shorter, with detail pushed into the sections. The numbers above move with network and model load — they are not guarantees.
 
 ---
 
@@ -286,7 +303,7 @@ The interface language travels down in the `lang` field of the `codex` event (`"
 
 These live in the prompts and are the design floor of the system:
 
-1. **Keep it short**: about 200 Chinese characters (≈120 English words) of body text. The longer the answer, the less of it a student reads, and the heavier the cognitive load.
+1. **Keep it proportional**: body text floats with difficulty (about 150–280 Chinese characters, less for a simple definition). The longer the answer, the less of it a student reads; padding to hit a number is just as bad.
 2. **Stay anchored**: only C programming and computer basics. When a question drifts, say in one sentence that it is out of scope and immediately pull it back to a related concept, **never expanding the original topic**; the 3 suggested follow-ups must also be C questions.
 3. **Degrade, never ghostwrite**: when a student asks for "the complete code / source / write it for me", give 3–4 steps plus a `[pseudo]` block and never a full runnable program. The pseudocode block must contain 5–10 real lines.
 4. **Split sensitive topics into two paths**: classify the sentence first, and the two classes are handled completely differently —
