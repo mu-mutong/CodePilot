@@ -224,7 +224,8 @@ export const initializeSocket = (server: http.Server) => {
                                     data.question,
                                     data.code,
                                     user,
-                                    outputLang
+                                    outputLang,
+                                    data.parentId || data.mainId
                                 );
 
                                 break;
@@ -870,7 +871,10 @@ async function fixCode(
     question: string,
     code: string,
     user: IUser,
-    lang: Lang = "zh"
+    lang: Lang = "zh",
+    /* 诊断的卡内追问在前端是新开一条记录，用 parentId 记住它属于哪一轮，
+       刷新后历史才归得到同一个窗口里 */
+    parentId?: string
 ) {
     const response = await ResponseModel.findById(responseId);
 
@@ -938,6 +942,8 @@ async function fixCode(
             ...response.data,
             question,
             code,
+            ...(parentId ? { parentId } : {}),
+            lang,
             response: res.mask(),
             raw: fixCodePrompt.raw(res.raw || ""),
         };

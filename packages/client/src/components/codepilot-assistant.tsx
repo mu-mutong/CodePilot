@@ -48,6 +48,8 @@ interface Round {
     standalone?: boolean;
     entry: Entry;
     question: string;
+    /** 这一轮的时间戳，用来给「最近对话」排序（历史轮次从后端带回来） */
+    time?: number;
     code?: string;
     stream: boolean;
     finished: boolean;
@@ -74,6 +76,7 @@ interface RecentItem {
     id: string;
     entry: Entry;
     question: string;
+    time: number;
 }
 
 /* ------------------------------ 入口配置 ------------------------------ */
@@ -298,6 +301,71 @@ const answerToHtml = (text: string) => {
     }
 
     return out.join("");
+};
+
+/* ---------------------------- 历史记录还原 ----------------------------
+ * 登录后把数据库里的记录还原成对话流：主问题一轮 + 它下面的追问。
+ * 历史轮次默认全部折叠（只露出问题），展开后内容与当次生成完全一致。
+ */
+
+/** 数据库里的 type 对应界面的哪个入口 */
+const entryOfType = (type: string): Entry | null => {
+    const base = String(type || "").replace(/-v\d+$/, "");
+    if (base === "ask-question") return "ask";
+    if (base === "explain-code") return "read";
+    if (base === "help-fix-code") return "diag";
+    return null;
+};
+
+/** 「要改的位置」只留真正有代码的行：历史数据里也有结构行噪声 */
+const cleanLines = (lines: any): LineNote[] | undefined => {
+    if (!Array.isArray(lines)) return undefined;
+    const kept = lines.filter(
+        (line: any) =>
+            String(line?.code || "").trim().length > 0 &&
+            String(line?.explanation || "").trim().length > 0
+    );
+    return kept.length > 0 ? kept : undefined;
+};
+
+/** 一条记录里的 response（已由后端裁剪过）→ Round 的内容字段 */
+const contentOfResponse = (resp: any): Partial<Round> => {
+    const str = (value: any) =>
+        typeof value === "string" && value.trim() ? value : undefined;
+
+    const suggestions = normalizeSuggestions(
+        Array.isArray(resp?.suggestions) ? resp.suggestions : undefined
+    );
+
+    return {
+        answer: str(resp?.answer),
+        example: str(resp?.example),
+        aside: str(resp?.aside),
+        explanation: str(resp?.explanation),
+        sections: Array.isArray(resp?.sections) ? resp.sections : undefined,
+        lines: cleanLines(resp?.lines),
+        sampleCode: str(resp?.rawCode),
+        codeTitle: str(resp?.codeTitle),
+        pseudo: str(resp?.pseudo),
+        pseudoTitle: str(resp?.pseudoTitle),
+        codeParts: Array.isArray(resp?.codeParts) ? resp.codeParts : undefined,
+        suggestions: suggestions.length > 0 ? suggestions : undefined,
+    };
+};
+
+/** 这条记录到底有没有可显示的内容（空壳记录直接丢掉） */
+const hasRestorableContent = (resp: any) => {
+    const content = contentOfResponse(resp);
+    return Boolean(
+        content.answer ||
+            content.explanation ||
+            content.example ||
+            content.aside ||
+            content.sampleCode ||
+            content.pseudo ||
+            (content.sections && content.sections.length > 0) ||
+            (content.lines && content.lines.length > 0)
+    );
 };
 
 /* --------------------------- C 代码语法着色 ---------------------------
@@ -761,7 +829,6 @@ export const CodePilotAssistant = () => {
     /** 每个轮次卡内追问框的草稿（受控），推荐问题点击后写到这里 */
     const [drafts, setDrafts] = useState<Record<string, string>>({});
     const [toast, setToast] = useState("");
-    const [recent, setRecent] = useState<RecentItem[]>([]);
 
     const toastTimer = useRef<number | null>(null);
     const handlers = useRef<Map<string, (payload: any) => void>>(new Map());
@@ -809,42 +876,131 @@ export const CodePilotAssistant = () => {
         toastTimer.current = window.setTimeout(() => setToast(""), 2200);
     }, []);
 
-    /* 最近对话：真实读取自己的交互记录 */
+    /* 历史记录：登录（或刷新页面）后，把自己数据库里的记录全部还原成对话流。
+       默认折叠成一行问题，点开就是当时那份完整回答——不重新请求模型。 */
+    const restoredFor = useRef<string | null>(null);
+
     useEffect(() => {
         let alive = true;
+        const token = context?.token;
 
-        apiRecentResponses(context?.token)
+        if (!token || restoredFor.current === token) return;
+
+        apiRecentResponses(token)
             .then(async (res) => {
                 const data = await res.json();
-                if (!alive || !data.success || !Array.isArray(data.responses)) {
+                if (!alive || !data?.success || !Array.isArray(data.responses)) {
                     return;
                 }
-                const items: RecentItem[] = [];
-                data.responses.forEach((it: any) => {
-                    const type: string = it?.type || "";
-                    let entry: Entry | null = null;
-                    if (type.indexOf("ask-question") === 0) entry = "ask";
-                    else if (type.indexOf("explain-code") === 0) entry = "read";
-                    else if (type.indexOf("help-fix-code") === 0) entry = "diag";
-                    if (!entry) return;
 
-                    const q = it?.data?.question;
-                    /* 只带代码的那条没有文字提问，先存空串，
-                       显示时再按当前语言补「代码理解（一段代码）」这类占位 */
-                    const question =
-                        typeof q === "string" && q.trim() ? q.trim() : "";
+                const records = data.responses.filter(
+                    (it: any) =>
+                        entryOfType(it?.type) &&
+                        hasRestorableContent(it?.response)
+                );
 
-                    if (items.length < 3) {
-                        items.push({ id: String(it.id), entry, question });
-                    }
+                /* 诊断的卡内追问是独立记录，只有 parentId 还指着一个能显示的
+                   主记录时才归到那个窗口里，否则自己占一个窗口 */
+                const usable = new Set(
+                    records.map((it: any) => String(it.id))
+                );
+
+                const next: Record<Entry, Round[]> = {
+                    ask: [],
+                    read: [],
+                    diag: [],
+                };
+                const nextFolded: Record<string, boolean> = {};
+                const nextRatings: Record<string, number> = {};
+
+                records
+                    .slice()
+                    /* 服务端按时间倒序给的，翻过来才是「上旧下新」 */
+                    .reverse()
+                    .forEach((it: any) => {
+                        const entry = entryOfType(it.type) as Entry;
+                        const question =
+                            typeof it.question === "string"
+                                ? it.question.trim()
+                                : "";
+                        const parentId =
+                            typeof it.parentId === "string" &&
+                            usable.has(it.parentId)
+                                ? it.parentId
+                                : undefined;
+
+                        const round: Round = {
+                            id: String(it.id),
+                            mainId: parentId,
+                            reply: !!parentId,
+                            standalone: entry === "diag" && !!parentId,
+                            entry,
+                            question,
+                            code: typeof it.code === "string" ? it.code : undefined,
+                            time: it.time ? new Date(it.time).getTime() : 0,
+                            stream: false,
+                            finished: true,
+                            ...contentOfResponse(it.response),
+                        };
+
+                        next[entry].push(round);
+
+                        const rating = Number(it?.feedback?.rating) || 0;
+                        if (rating > 0) nextRatings[round.id] = rating;
+
+                        (it.followUps || []).forEach((fu: any) => {
+                            const fuId = String(fu?.id || "");
+                            const fuQuestion =
+                                typeof fu?.question === "string"
+                                    ? fu.question.trim()
+                                    : "";
+                            if (!fuId || !fuQuestion) return;
+                            if (!hasRestorableContent(fu?.response)) return;
+
+                            const replyRound: Round = {
+                                id: fuId,
+                                mainId: round.id,
+                                reply: true,
+                                entry,
+                                question: fuQuestion,
+                                code: round.code,
+                                time: fu.time
+                                    ? new Date(fu.time).getTime()
+                                    : round.time,
+                                stream: false,
+                                finished: true,
+                                ...contentOfResponse(fu.response),
+                            };
+
+                            next[entry].push(replyRound);
+
+                            const fuRating = Number(fu?.feedback?.rating) || 0;
+                            if (fuRating > 0) {
+                                nextRatings[replyRound.id] = fuRating;
+                            }
+                        });
+                    });
+
+                /* 历史轮次一律折叠，只留问题那一行 */
+                ENTRIES.forEach((entry) => {
+                    next[entry].forEach((round) => {
+                        nextFolded[round.mainId || round.id] = true;
+                    });
                 });
-                setRecent(items);
+
+                restoredFor.current = token;
+
+                setRounds(next);
+                setFolded(nextFolded);
+                setRatings((prev) => ({ ...nextRatings, ...prev }));
             })
             .catch(() => {});
 
         return () => {
             alive = false;
         };
+        // 只在拿到 token（登录状态确定）时还原一次，切语言不重新拉
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [context?.token]);
 
     /* 一个统一的 codex 监听：按 componentId 分发给对应轮次 */
@@ -1028,9 +1184,14 @@ export const CodePilotAssistant = () => {
         }
 
         // 原型行为：同一入口里问过的同一个问题不重复生成，直接展开那一轮
+        // （代码理解 / 错误诊断还要求代码一样：改了代码再问同一个问题是新问题，
+        //   历史还原之后更明显，不能因为问法相同就跳回旧答案）
         const norm = (t: string) => t.replace(/\s+/g, "").toLowerCase();
+        const codeNow = entry === "ask" ? "" : (codes[entry] || "").trim();
         const dupIndex = rounds[entry].findIndex(
-            (r) => norm(r.question) === norm(question)
+            (r) =>
+                norm(r.question) === norm(question) &&
+                (entry === "ask" || (r.code || "").trim() === codeNow)
         );
         if (dupIndex > -1) {
             const target = rounds[entry][dupIndex];
@@ -1057,6 +1218,7 @@ export const CodePilotAssistant = () => {
                 entry,
                 question,
                 code: entry === "ask" ? undefined : codes[entry],
+                time: Date.now(),
                 stream: true,
                 finished: false,
             };
@@ -1101,13 +1263,16 @@ export const CodePilotAssistant = () => {
                     entry,
                     question,
                     code: parent.code,
+                    time: Date.now(),
                     stream: true,
                     finished: false,
                 };
                 addRound(entry, round);
+                /* parentId 让后端记住这条属于哪一轮，刷新后历史才归得回去 */
                 startRound(entry, round, "fix-code", {
                     question,
                     code: parent.code || "",
+                    parentId: parent.mainId || parent.id,
                 });
                 showToast(t("toast.followSent"));
                 return;
@@ -1136,6 +1301,7 @@ export const CodePilotAssistant = () => {
                 entry,
                 question,
                 code: parent.code,
+                time: Date.now(),
                 stream: true,
                 finished: false,
             };
@@ -1266,18 +1432,22 @@ export const CodePilotAssistant = () => {
         return name;
     }, [context?.user?.firstName, t]);
 
-    /* 诊断过的行在上方代码区加底纹（原型里的 .code-line.hit） */
+    /* 诊断过的行在上方代码区加底纹（原型里的 .code-line.hit）。
+       只认跟代码区当前内容对得上的那一轮，否则看过历史后底纹会串到别的代码上 */
     const hitLines = useMemo(() => {
         const set = new Set<string>();
         if (active !== "diag") return set;
+
+        const current = (codes.diag || "").trim();
         rounds.diag.forEach((round) => {
+            if (current && (round.code || "").trim() !== current) return;
             (round.lines || []).forEach((line) => {
                 const code = (line.code || "").trim();
                 if (code && (line.explanation || "").trim()) set.add(code);
             });
         });
         return set;
-    }, [active, rounds.diag]);
+    }, [active, rounds.diag, codes.diag]);
 
     const placeholderFor = (round: Round) => {
         const first = round.suggestions && round.suggestions[0];
@@ -1579,6 +1749,42 @@ export const CodePilotAssistant = () => {
         return list;
     };
 
+    /* 只带代码的那条记录没有文字提问，展示时按当前语言补一句占位 */
+    const questionText = (round: Round) =>
+        round.question ||
+        t("thread.codeOnly", { label: ENTRY_META[round.entry].label });
+
+    /* 左栏「最近对话」：从所有入口的窗口里按时间取最近的几条。
+       直接由 rounds 推出来，所以新问的一轮会立刻出现在最上面；
+       点一条会切到对应入口、展开那个窗口并滚过去。 */
+    const recentList = useMemo<RecentItem[]>(() => {
+        const items: RecentItem[] = [];
+
+        ENTRIES.forEach((entry) => {
+            groupsOf(entry).forEach((group) => {
+                items.push({
+                    id: group.id,
+                    entry,
+                    question: group.main.question,
+                    time: group.main.time || 0,
+                });
+            });
+        });
+
+        return items.sort((a, b) => b.time - a.time).slice(0, 6);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [rounds]);
+
+    const openFromHistory = (item: RecentItem) => {
+        setActive(item.entry);
+        setFolded((prev) => ({ ...prev, [item.id]: false }));
+
+        window.setTimeout(() => {
+            const el = document.getElementById(`group-${item.id}`);
+            if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 60);
+    };
+
     /** 渲染一轮里的一条问答：主问题，或它下面的某条追问 */
     const renderTurn = (
         round: Round,
@@ -1605,7 +1811,7 @@ export const CodePilotAssistant = () => {
                 <div className="user-bubble">
                     <p
                         dangerouslySetInnerHTML={{
-                            __html: inlineHtml(round.question),
+                            __html: inlineHtml(questionText(round)),
                         }}
                     />
                 </div>
@@ -1814,7 +2020,7 @@ export const CodePilotAssistant = () => {
                         >
                             {t("panel.recentTitle")}
                         </h4>
-                        {recent.length === 0 ? (
+                        {recentList.length === 0 ? (
                             <div
                                 className="history-item"
                                 style={{
@@ -1825,23 +2031,12 @@ export const CodePilotAssistant = () => {
                                 {t("panel.recentEmpty")}
                             </div>
                         ) : (
-                            recent.map((item) => (
+                            recentList.map((item) => (
                                 <div
                                     className="history-item"
-                                    key={item.id}
-                                    onClick={() => {
-                                        setActive(item.entry);
-                                        if (item.question) {
-                                            setInputs((prev) => ({
-                                                ...prev,
-                                                [item.entry]: item.question,
-                                            }));
-                                        }
-                                        window.scrollTo({
-                                            top: 0,
-                                            behavior: "smooth",
-                                        });
-                                    }}
+                                    key={item.entry + ":" + item.id}
+                                    onClick={() => openFromHistory(item)}
+                                    title={item.question}
                                     style={{
                                         fontSize: 13,
                                         color: "var(--text-secondary)",
@@ -1849,7 +2044,15 @@ export const CodePilotAssistant = () => {
                                         cursor: "pointer",
                                     }}
                                 >
-                                    •{" "}
+                                    <span
+                                        style={{
+                                            color: ENTRY_META[item.entry]
+                                                .iconColor,
+                                            marginRight: 6,
+                                        }}
+                                    >
+                                        · {ENTRY_META[item.entry].label}
+                                    </span>
                                     {item.question ||
                                         t("thread.codeOnly", {
                                             label: ENTRY_META[item.entry].label,
@@ -2100,6 +2303,10 @@ export const CodePilotAssistant = () => {
                                     <div className="thread-meta">
                                         {t("thread.meta", {
                                             n: groupsOf(entry).length,
+                                            s:
+                                                groupsOf(entry).length === 1
+                                                    ? ""
+                                                    : "s",
                                         })}
                                     </div>
                                     <div className="thread-actions">
@@ -2156,16 +2363,27 @@ export const CodePilotAssistant = () => {
                                                     className="round-q"
                                                     dangerouslySetInnerHTML={{
                                                         __html: inlineHtml(
-                                                            group.main.question
+                                                            questionText(
+                                                                group.main
+                                                            )
                                                         ),
                                                     }}
                                                 />
                                                 {group.replies.length > 0 && (
                                                     <span className="round-count">
-                                                        {t("thread.groupCount", {
-                                                            n: group.replies
-                                                                .length,
-                                                        })}
+                                                        {t(
+                                                            "thread.groupCount",
+                                                            {
+                                                                n: group.replies
+                                                                    .length,
+                                                                s:
+                                                                    group.replies
+                                                                        .length ===
+                                                                    1
+                                                                        ? ""
+                                                                        : "s",
+                                                            }
+                                                        )}
                                                     </span>
                                                 )}
                                                 <span className="round-toggle">

@@ -79,39 +79,108 @@ responseRouter.post("/init-follow-up", verifyUser, async (req, res, next) => {
     }
 });
 
+/** 只保留前端渲染得出来的字段：raw（整段提示词 + 原始回复）体积太大，不往前端送 */
+const SLIM_KEYS = [
+    "answer",
+    "explanation",
+    "example",
+    "aside",
+    "sections",
+    "lines",
+    "rawCode",
+    "codeTitle",
+    "pseudo",
+    "pseudoTitle",
+    "codeParts",
+    "suggestions",
+];
+
+const slimResponse = (resp: any) => {
+    const out: any = {};
+    if (!resp || typeof resp !== "object") return out;
+
+    SLIM_KEYS.forEach((key) => {
+        const value = resp[key];
+        if (value === undefined || value === null || value === "") return;
+        if (Array.isArray(value) && value.length === 0) return;
+        out[key] = value;
+    });
+
+    return out;
+};
+
+/** 有内容的记录才当成历史：init-response 建的空壳（生成失败/中途放弃）要过滤掉 */
+const hasContent = (resp: any) => {
+    const slim = slimResponse(resp);
+    return (
+        typeof slim.answer === "string" ||
+        typeof slim.explanation === "string" ||
+        typeof slim.example === "string" ||
+        typeof slim.aside === "string" ||
+        typeof slim.rawCode === "string" ||
+        typeof slim.pseudo === "string" ||
+        (Array.isArray(slim.sections) && slim.sections.length > 0) ||
+        (Array.isArray(slim.lines) && slim.lines.length > 0)
+    );
+};
+
 responseRouter.get("/latest", verifyUser, async (req, res, next) => {
     const userId = (req.user as IUser)._id;
 
     const user = await UserModel.findById(userId);
 
-    const responses = await ResponseModel.find({
-        _id: { $in: user?.responses },
-    })
+    /* user.responses 里是整份快照（老实现 push 的是整条文档），
+       取 _id 去 responses 集合拿最新的那一份 */
+    const ids = (user?.responses || [])
+        .map((r: any) => r?._id || r)
+        .filter(Boolean);
+
+    if (ids.length === 0) {
+        res.json({ responses: [], success: true });
+        return;
+    }
+
+    const records = await ResponseModel.find({ _id: { $in: ids } })
         .sort({ time: -1 })
-        .limit(30)
+        .limit(200)
+        .lean()
         .exec();
 
-    if (responses) {
-        res.json({
-            responses: responses.map((r) => {
-                return {
-                    id: r._id,
-                    time: r.time,
-                    type: r.type,
-                    data: r.data,
-                    followUps: r.followUps,
-                    feedback: r.feedback,
-                    finished: r.finished,
-                };
-            }),
-            success: true,
+    const responses = records
+        .filter((r: any) => hasContent(r?.data?.response))
+        .slice(0, 100)
+        .map((r: any) => {
+            const followUps = (r.followUps || [])
+                .filter(
+                    (f: any) =>
+                        typeof f?.question === "string" &&
+                        f.question.trim() &&
+                        hasContent(f?.response || f?.data?.response)
+                )
+                .map((f: any) => ({
+                    id: f.id,
+                    time: f.time,
+                    question: f.question,
+                    response: slimResponse(f.response || f.data?.response),
+                    feedback: f.feedback || {},
+                }));
+
+            return {
+                id: String(r._id),
+                time: r.time,
+                type: r.type,
+                question: typeof r?.data?.question === "string" ? r.data.question : "",
+                code: typeof r?.data?.code === "string" ? r.data.code : "",
+                parentId: r?.data?.parentId || null,
+                lang: r?.data?.lang || null,
+                response: slimResponse(r?.data?.response),
+                followUps,
+                feedback: r?.feedback || {},
+                finished: !!r.finished,
+            };
         });
-    } else {
-        res.json({
-            success: false,
-            type:"latest",
-        });
-    }
+
+    res.json({ responses, success: true });
 });
 
 responseRouter.post("/set-feedback", verifyUser, async (req, res, next) => {

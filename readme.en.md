@@ -331,6 +331,13 @@ Every question writes one document into the `responses` collection:
 - A main-question rating goes to `feedback`, a follow-up rating to `followUps[i].feedback`; the sentence under the stars goes into `feedback.reason`
 - Related endpoints: `POST /api/responses/init-response`, `init-follow-up`, `set-feedback`, `GET /api/responses/latest`
 
+**History comes back on login**: once a token is available the client calls `GET /api/responses/latest` once and rebuilds its own records into the conversation streams — each entry keeps its own column, in-card follow-ups are re-attached to the round they belong to, everything is collapsed to a single question line by default, and expanding it shows exactly the answer produced at the time without calling the model again.
+
+- Only records with content are restored: the empty shells created by `init-response` (a failed or abandoned generation) are filtered out on the server, so they never become blank rounds
+- The endpoint only returns the fields the UI renders; `raw` (the full prompt plus the original reply) never goes to the browser, which takes a login payload from megabytes down to tens of kilobytes
+- An in-card diagnosis follow-up is stored as its own record and is re-attached through `data.parentId`; asking the same question after editing the code counts as a new question and does not jump back to the old answer
+- Restored answers keep the language they were generated in; switching the interface language only changes the surrounding labels and later generations
+
 Sensitive questions go into a separate `alerts` collection; ordinary off-topic questions never land there:
 
 ```
