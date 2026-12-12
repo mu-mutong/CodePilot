@@ -10,31 +10,52 @@ export const removeComments = (code: string) =>
         .replace(/\/\*[\s\S]*?\*\//g, ""); // multi-line comments
 
 export const formatCCode = (code: string): Promise<string> =>
-    new Promise((resolve, reject) => {
-        const clangFormat = spawn("clang-format", [
-            "-style={BasedOnStyle: Google, ColumnLimit: 160, IndentWidth: 4, AllowShortFunctionsOnASingleLine: Empty}",
-        ]);
+    new Promise((resolve) => {
+        // 格式化只是优化步骤：若系统未安装 clang-format，直接返回原始代码，
+        // 保证「代码理解 / 错误诊断」入口仍然可用（不再让请求永久挂起）。
+        //
+        // 查找顺序：环境变量 CLANG_FORMAT_PATH -> PATH 里的 clang-format
+        const binary = process.env.CLANG_FORMAT_PATH || "clang-format";
 
-        clangFormat.stdin.write(code);
-        clangFormat.stdin.end();
+        let clangFormat;
+        try {
+            clangFormat = spawn(binary, [
+                "-style={BasedOnStyle: Google, ColumnLimit: 160, IndentWidth: 4, AllowShortFunctionsOnASingleLine: Empty}",
+            ]);
+        } catch (e) {
+            resolve(code);
+            return;
+        }
 
+        let settled = false;
         let formattedCode = "";
+        const finish = (value: string) => {
+            if (settled) return;
+            settled = true;
+            resolve(value || code);
+        };
+
+        // 关键：spawn 失败（ENOENT）时 error 事件若不处理，Promise 会一直挂起
+        clangFormat.on("error", () => finish(code));
 
         clangFormat.stdout.on("data", (data) => {
             formattedCode += data.toString();
         });
 
-        clangFormat.stderr.on("data", (data) => {
-            reject(data.toString());
+        // 某些 C 代码会让 clang-format 写 stderr 但仍正常输出；忽略 stderr，
+        // 以最终 stdout 为准，避免误判为失败。
+        clangFormat.stderr.on("data", () => {});
+
+        clangFormat.on("close", (exitCode: number) => {
+            finish(exitCode === 0 ? formattedCode : code);
         });
 
-        clangFormat.on("close", (code: number) => {
-            if (code === 0) {
-                resolve(formattedCode);
-            } else {
-                reject(`clang-format exited with code ${code}`);
-            }
-        });
+        try {
+            clangFormat.stdin.write(code);
+            clangFormat.stdin.end();
+        } catch (e) {
+            finish(code);
+        }
     });
 
 export const formatCode = (code: string) => {

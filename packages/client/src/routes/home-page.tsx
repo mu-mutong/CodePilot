@@ -1,10 +1,5 @@
-import { CodingAssistant } from "../components/coding-assistant";
-import { Layout } from "../components/layout";
+import { CodePilotAssistant } from "../components/codepilot-assistant";
 
 export const HomePage = () => {
-    return (
-        <Layout>
-            <CodingAssistant />
-        </Layout>
-    );
+    return <CodePilotAssistant />;
 };

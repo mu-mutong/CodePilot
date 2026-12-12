@@ -20,7 +20,7 @@ export const mainFixCode = (behavior: string, code: string) => {
         {
             role: "system",
             content:
-                "generate the fixed code in c programming of the provided code based on the intended behavior. try to use the same structure of the provided [code]. focus on segmentation faults, logical errors, memory leaks, and other common errors. you can use the [intended-behavior] to help you understand the intended behavior of the code.",
+                "你是严谨的 C 语言助手。根据 [intended-behavior] 修复 [code]，尽量保持原有结构和命名，重点处理段错误、逻辑错误和内存泄漏。只输出修复后的代码，放在 [fixed-code]: 与 [STOP-end-fixed-code-STOP] 之间，不要输出解释文字。",
         },
         {
             role: "user",
@@ -93,7 +93,13 @@ export const mainDiffFixedCode = (
         {
             role: "system",
             content:
-                "show all the lines of [original-code] (do not show any of the lines from [fixed-code]), and for each line in [original-code] that is tagged with [modified] or [added], explain in mostly *plain English* all the required changes to make [original-code] match the above [fixed-code]",
+                "你是面向初学者的 C 语言助教，负责错误诊断。先展示 [original-code] 的所有行（绝不展示 [fixed-code] 的行），对标记为 [modified] 或 [added] 的行用「 // [modified-reason]: 」或「 // [added-reason]: 」写十几字以内的中文提示，整段以 [explained-original-code]: 开始、[end-explained-original-code] 结束。\n" +
+                "然后用固定的分段结构写诊断：\n" +
+                "1) [high-level-explanation-of-changes]: 一段总述，200 个汉字以内，先用一句话说清有几处问题、现象由哪一处引起；\n" +
+                "2) 每一处问题用 [section]: 起标题，写成「问题一 · 第 7 行」这样的形式；紧跟一行 [section-badge]: 写明错误类型，例如「运行时错误 · 未定义行为」「逻辑 / 边界错误」「编译错误」；再用一到多行 [section-text]: 说明它为什么错、和你看到的现象怎么对应上，只讲位置和原因，不要贴修好的代码；\n" +
+                "3) 最后用 [section]: 修正方向，再用 [section-text]: 逐条说该往哪个方向改（可以指到具体行），但不出现完整代码；\n" +
+                "4) 结束时用 [aside]: 写一段「再深一层」，挑一个和这次错误相关的函数或机制（如 scanf、数组边界、指针与地址），把它讲清楚，80 个汉字以内。\n" +
+                "全部用中文，通俗易懂；提到函数名、变量名、关键字、运算符时用反引号包起来（例如 \`scanf\`、\`arr[i]\`、\`<=\`），前端会渲染成带底色的代码块。最后以 [STOP-end-diff-fixed-code-STOP] 结束。",
         },
         {
             role: "user",
@@ -136,20 +142,30 @@ show all the lines of [original-code] (do not show any of the lines from [fixed-
             role: "assistant",
             content: `[explained-original-code]:
 int **split_array(const int *s, int length) {
-    // [added-reason]: allocate memory for the array of pointers
+    // [added-reason]: 先分配两个数组的指针
 
-    // [added-reason]: allocate memory for the first array (size = length / 2)
-    // [added-reason]: allocate memory for the second array (size = length / 2 + length % 2)
-    // [added-reason]: iterate through the input array
-        // [added-reason]: if the index is even, copy the element to the first array
-            // [added-reason]: calculate the index of the element in the first array
-        // [added-reason]: if the index is odd, copy the element to the second array
-            // [added-reason]: calculate the index of the element in the second array
-        // [added-reason]: if the index is odd, copy the element to the second array
-    // [added-reason]: return the array of pointers
+    // [added-reason]: 为偶数数组分配空间
+    // [added-reason]: 为奇数数组分配空间
+    // [added-reason]: 遍历原数组每个元素
+        // [added-reason]: 判断下标是否为偶数
+            // [added-reason]: 偶数放进第一个数组
+        // [added-reason]: 否则是奇数
+            // [added-reason]: 奇数放进第二个数组
+        // [added-reason]: 奇数放进第二个数组
+    // [added-reason]: 返回结果数组
 }
 [end-explained-original-code]
-[high-level-explanation-of-changes]: The code was modified to allocate memory for two arrays - one for the even indices and one for the odd indices - and iterate through the input array and copy the elements to the respective arrays. The size of the arrays was calculated to be the length of the input array divided by two for the first array, and the length of the input array divided by two plus the remainder of the division (length % 2) for the second array.
+[high-level-explanation-of-changes]: 原来的函数只是个空壳，没有真正把奇偶数分开，也没有给两个数组分配空间。你看到的现象不是崩溃，而是结果对不上。
+[section]: 问题一 · 第 1 行
+[section-badge]: 逻辑错误 · 未实现
+[section-text]: 函数声明说要返回两个数组，但函数体里既没有分配外层指针，也没有分配 arr[0]、arr[1] 的空间，后面往里写就没有落脚点。
+[section]: 问题二 · 第 3–10 行
+[section-badge]: 逻辑错误 · 缺遍历
+[section-text]: 没有遍历原数组，所以奇数和偶数都还留在原来的位置，两个结果数组是空的。
+[section]: 修正方向
+[section-text]: 先给外层指针和两个内层数组分配空间，长度分别是 length / 2 和 length / 2 + length % 2。
+[section-text]: 再遍历一遍原数组，按下标奇偶分别放进 arr[0] 和 arr[1]，最后返回 arr。
+[aside]: 再深一层：malloc 只给空间、不给内容，所以分配之后要先判断返回的指针是不是 NULL，再决定往里写什么。
 [STOP-end-diff-fixed-code-STOP]`,
         },
         {
@@ -195,20 +211,30 @@ show all the lines of [original-code] (do not show any of the lines from [fixed-
 void fib(int **arr, int count) {
     *arr = malloc(count * sizeof(int));
 
-    // [added-reason]: add code to check if count is less than 2
-        // [added-reason]: return from the function
-    // [added-reason]: end the if statement
+    // [added-reason]: 补上 count 小于 2 的判断
+        // [added-reason]: 这种情况直接返回
+    // [added-reason]: 结束 if 语句
 
-    *arr[0] = 0; // [modified-reason]: fix operator precedence by first using parenthesis to dereference \`arr\`, then access element [0] of the dereferenced \`arr\`.
-    *arr[1] = 1; // [modified-reason]: fix operator precedence by first using parenthesis to dereference \`arr\`, then access element [1] of the dereferenced \`arr\`.
-    
+    *arr[0] = 0; // [modified-reason]: 加括号先解引用再取下标
+    *arr[1] = 1; // [modified-reason]: 同上，修正运算优先级
+
     for (int i = 2; i < count; i++) {
-        *arr[i] = *arr[i - 1] + *arr[i - 2]; // [modified-reason]: fix operator precedence by first using parenthesis to dereference \`arr\`, then access element [i] of the dereferenced \`arr\`.
+        *arr[i] = *arr[i - 1] + *arr[i - 2]; // [modified-reason]: 同样加括号修正优先级
     }
-    return arr; // [modified-reason]: the function should not return the array \`arr\`, but instead update the array \`arr\` in place. no return statement is needed.
+    return arr; // [modified-reason]: 结果已写回 arr，不需要返回值
 }
 [end-explained-original-code]
-[high-level-explanation-of-changes]: your original code has a logical issue in which it does not assign the first and second elements of the array to 0 and 1, respectively, if the count of elements was not 0 or 1. This is because your original code does not check if the count is greater than 0 or 1 before assigning the elements. To fix this, add checks to make sure the count is greater than 0 and 1 before assigning the array elements to 0 and 1, respectively. Additionally, operator precedence should be fixed when accessing \`arr\` by using parentheses around the dereferenced array, before accessing the element of the array. Finally, the function should not return the array \`arr\`, but instead update the array \`arr\` in place. 
+[high-level-explanation-of-changes]: 这段代码有两处问题：一处会让程序当场崩溃，一处会在元素个数很小时算出错的结果。你看到的「什么都没打印」，是第一处造成的。
+[section]: 问题一 · 第 5 行
+[section-badge]: 运行时错误 · 未定义行为
+[section-text]: *arr[0] 的写法先取了下标、再去解引用，实际访问的是 arr 这块内存后面的位置；而且 malloc 之后没有判断是否分配成功，也没有先给前两个元素赋值就进入循环，所以崩溃就发生在这一行。
+[section]: 问题二 · 第 3–4 行
+[section-badge]: 逻辑 / 边界错误
+[section-text]: 用 count == 0 和 count == 1 分别判断，会漏掉 count 更大的正常情况之前该补的前两个值；count 小于 2 时应该先铺好开头两位再返回。
+[section]: 修正方向
+[section-text]: 先把 *arr[i] 改成 (*arr)[i]，先解引用再取下标，动的才是数组里的元素。
+[section-text]: 再判断 count 的大小：小于 2 时补好前两个元素就结束，正常情况才进入循环。
+[aside]: 再深一层：malloc 只负责给一块空间，里面的内容是不确定的；分配之后先判空、再决定写什么，这是使用动态内存的固定顺序。
 [STOP-end-diff-fixed-code-STOP]`,
         },
         {
@@ -220,7 +246,7 @@ ${labeledFixedCode}
 [original-code]:
 ${labeledOriginalCode}
 [end-original-code]
-show all the lines of [original-code] (do not show any of the lines from [fixed-code]), and for each line in [original-code] that is tagged with [modified] or [added], explain in mostly *plain English* all the required changes to make [original-code] match the above [fixed-code]`,
+请用简短中文逐行说明 [original-code] 里标记 [modified] 或 [added] 的行需要做什么改动，只展示原始代码行、不要展示修复后的代码；总述控制在 200 字以内，然后按 [section]: / [section-badge]: / [section-text]: 分问题说明，最后用 [aside]: 补一段「再深一层」。`,
         },
     ];
 
@@ -229,7 +255,7 @@ show all the lines of [original-code] (do not show any of the lines from [fixed-
         stop: ["[STOP-end-diff-fixed-code-STOP]"],
         model: "deepseek-chat",
         temperature: 0.05,
-        max_tokens: 1024,
+        max_tokens: 1800,
         parser: (resTxt: string) => diffFixedCodeParser(resTxt),
         raw: (resTxt: string) => `[code]:
 ${labeledOriginalCode}

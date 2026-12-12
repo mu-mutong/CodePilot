@@ -7,6 +7,60 @@ import {
 } from "../../sockets/socket-handler";
 import { getManPage } from "../static-man-pages";
 
+/* 回答正文的分段结构：与论文原型 demo 的「分块看 / 你问的这一行 / 问题一 · 第 7 行」一致。
+   模型用 [section]: 起一个小标题，[section-badge]: 给这一小节的类型徽章，
+   [section-text]: 写一段正文（可重复）。 */
+export interface ParsedSection {
+    label: string;
+    badge?: string;
+    paragraphs: string[];
+}
+
+const stripMarker = (line: string, marker: string) =>
+    line.slice(line.indexOf(marker) + marker.length).trim();
+
+export const sectionsParser = (r: string) => {
+    const sections: ParsedSection[] = [];
+    let current: ParsedSection | null = null;
+    let aside = "";
+    let example = "";
+
+    r.split("\n").forEach((raw) => {
+        const line = raw.trim();
+
+        if (!line.startsWith("[")) return;
+
+        if (line.startsWith("[section]:")) {
+            current = {
+                label: stripMarker(line, "[section]:"),
+                paragraphs: [],
+            };
+            sections.push(current);
+        } else if (line.startsWith("[section-badge]:")) {
+            if (current) current.badge = stripMarker(line, "[section-badge]:");
+        } else if (line.startsWith("[section-text]:")) {
+            const text = stripMarker(line, "[section-text]:");
+            if (!current) {
+                current = { label: "", paragraphs: [] };
+                sections.push(current);
+            }
+            if (text) current.paragraphs.push(text);
+        } else if (line.startsWith("[aside]:")) {
+            aside = stripMarker(line, "[aside]:");
+        } else if (line.startsWith("[example]:")) {
+            example = stripMarker(line, "[example]:");
+        }
+    });
+
+    return {
+        sections: sections.filter(
+            (s) => s.paragraphs.length > 0 || !!s.badge
+        ),
+        aside,
+        example,
+    };
+};
+
 export const genericParser = (r: string) => {
     let obj: any = {};
     const stack: string[] = [];
@@ -17,6 +71,8 @@ export const genericParser = (r: string) => {
 
         if (line.startsWith("[answer]:")) {
             obj.answer = line.replace("[answer]:", "").trim();
+        } else if (line.startsWith("[example]:")) {
+            obj.example = line.replace("[example]:", "").trim();
         } else if (line.startsWith("[c-library-functions]:")) {
             obj.cLibraryFunctions = line
                 .replace("[c-library-functions]:", "")
@@ -36,6 +92,9 @@ export const genericParser = (r: string) => {
         } else if (line.startsWith("[end-code]")) {
             stack.pop();
             obj.rawCode = obj.rawCode?.trim();
+        } else if (line.startsWith("[code-title]:")) {
+            // 代码标题不是代码内容，单独存起来给前端当小标题
+            obj.codeTitle = line.replace("[code-title]:", "").trim();
         } else if (
             stack[stack.length - 1] === "code" &&
             line[i - 1] !== "[code]:"
@@ -45,6 +104,11 @@ export const genericParser = (r: string) => {
     }
 
     obj.rawCode = obj.rawCode?.trim();
+
+    const extra = sectionsParser(r);
+    if (extra.example) obj.example = extra.example;
+    if (extra.aside) obj.aside = extra.aside;
+    if (extra.sections.length > 0) obj.sections = extra.sections;
 
     return obj as IParsedAskQuestionResponse;
 };
@@ -133,6 +197,10 @@ export const explainCodeParser = (r: string) => {
         }
     }
 
+    const extra = sectionsParser(r);
+    if (extra.aside) obj.aside = extra.aside;
+    if (extra.sections.length > 0) obj.sections = extra.sections;
+
     return obj as IParsedExplainCodeResponse;
 };
 
@@ -183,6 +251,10 @@ export const diffFixedCodeParser = (txt: string) => {
             explanation,
         };
     });
+
+    const extra = sectionsParser(r);
+    if (extra.aside) obj.aside = extra.aside;
+    if (extra.sections.length > 0) obj.sections = extra.sections;
 
     return obj as IParsedExplainedDiffCodeResponse;
 };

@@ -7,6 +7,7 @@ import React, {
     useContext,
     useEffect,
     useMemo,
+    useRef,
     useState,
 } from "react";
 import ReactDOM from "react-dom/client";
@@ -44,6 +45,13 @@ function RequireAuth({
     let { socket, setSocket } = useContext(SocketContext);
     let location = useLocation();
 
+    /* 已有连接就复用，避免每次刷新 token 都换一条 socket，
+       导致正在生成的回答收不到回包 */
+    const socketRef = useRef<any>(null);
+    useEffect(() => {
+        socketRef.current = socket;
+    }, [socket]);
+
     const verifyUser = useCallback(() => {
         setLoading(true);
 
@@ -53,7 +61,12 @@ function RequireAuth({
                     const data = await response.json();
 
                     setContext({ token: data.token, user: data.user });
-                    setSocket(connectSocket(data.token));
+
+                    if (!socketRef.current) {
+                        const next = connectSocket(data.token);
+                        socketRef.current = next;
+                        setSocket(next);
+                    }
                 } else {
                     // logError(response.toString());
                 }

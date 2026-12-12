@@ -35,7 +35,8 @@ while IFS= read -r file; do
   esac
 
   if git cat-file -e ":$file" 2>/dev/null; then
-    if git show ":$file" 2>/dev/null | grep -I -q -E 'sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
+    # 密钥前缀前必须不是字母数字（避免把 ask-question-from-code 这类标识符当密钥）
+    if git show ":$file" 2>/dev/null | grep -I -q -E '(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9]{16,}|(^|[^A-Za-z0-9_])ghp_[A-Za-z0-9]{20,}|(^|[^A-Za-z0-9_])github_pat_[A-Za-z0-9_]{20,}|(^|[^A-Za-z0-9])AKIA[A-Z0-9]{16}|(^|[^A-Za-z0-9])xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(^|[^A-Za-z0-9_-])sk-proj-[A-Za-z0-9_-]{20,}'; then
       echo "[CodePilot] Blocked possible secret in: $file" >&2
       blocked=1
     fi

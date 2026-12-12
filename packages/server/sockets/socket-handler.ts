@@ -33,6 +33,7 @@ import {
     labelOriginalCode,
     removeComments,
 } from "../codex-prompts/shared/agents";
+import type { ParsedSection } from "../codex-prompts/shared/parsers";
 import {
     mainWriteCode,
     replyWriteCode,
@@ -81,94 +82,130 @@ export const initializeSocket = (server: http.Server) => {
                 });
 
                 socket.on("codex", async ({ from, type, id, data, userId }) => {
-                    const user = (await UserModel.findById(userId)) as IUser;
+                    try {
+                        const user = (await UserModel.findById(
+                            userId
+                        )) as IUser;
 
-                    console.log(
-                        "request -> [from]:",
-                        user.firstName + " " + user.lastName,
-                        "[type]:",
-                        type,
-                        "[size]:",
-                        JSON.stringify(data).length
-                    );
+                        console.log(
+                            "request -> [from]:",
+                            user.firstName + " " + user.lastName,
+                            "[type]:",
+                            type,
+                            "[size]:",
+                            JSON.stringify(data).length
+                        );
 
-                    switch (type) {
-                        case "ask-question":
-                            askQuestion(from, id, data.question, user);
-                            console.log(
-                                data.question
-                            );
-                            break;
+                        switch (type) {
+                            case "ask-question":
+                                await askQuestion(
+                                    from,
+                                    id,
+                                    data.question,
+                                    user
+                                );
+                                console.log(data.question);
+                                break;
 
-                        case "ask-question-reply":
-                            askQuestionReply(
-                                from,
-                                id,
-                                data.mainId,
-                                data.question,
-                                user
-                            );
+                            case "ask-question-reply":
+                                await askQuestionReply(
+                                    from,
+                                    id,
+                                    data.mainId,
+                                    data.question,
+                                    user
+                                );
 
-                            break;
+                                break;
 
-                        case "ask-question-from-code":
-                            askQuestionFromCode(
-                                from,
-                                id,
-                                data.question,
-                                data.code,
-                                user
-                            );
+                            case "ask-question-from-code":
+                                await askQuestionFromCode(
+                                    from,
+                                    id,
+                                    data.question,
+                                    data.code,
+                                    user
+                                );
 
-                            break;
+                                break;
 
-                        case "ask-question-from-code-reply":
-                            askQuestionFromCodeReply(
-                                from,
-                                id,
-                                data.mainId,
-                                data.question,
-                                user
-                            );
+                            case "ask-question-from-code-reply":
+                                await askQuestionFromCodeReply(
+                                    from,
+                                    id,
+                                    data.mainId,
+                                    data.question,
+                                    user
+                                );
 
-                            break;
+                                break;
 
-                        case "explain-code":
-                            explainCode(from, id, data.code, user);
+                            case "explain-code":
+                                await explainCode(from, id, data.code, user);
 
-                            break;
+                                break;
 
-                        case "explain-code-reply":
-                            explainCodeReply(
-                                from,
-                                id,
-                                data.mainId,
-                                data.question,
-                                user
-                            );
+                            case "explain-code-reply":
+                                await explainCodeReply(
+                                    from,
+                                    id,
+                                    data.mainId,
+                                    data.question,
+                                    user
+                                );
 
-                            break;
+                                break;
 
-                        case "write-code":
-                            writeCode(from, id, data.question, user);
+                            case "write-code":
+                                await writeCode(
+                                    from,
+                                    id,
+                                    data.question,
+                                    user
+                                );
 
-                            break;
+                                break;
 
-                        case "write-code-reply":
-                            writeCodeReply(
-                                from,
-                                id,
-                                data.mainId,
-                                data.question,
-                                user
-                            );
+                            case "write-code-reply":
+                                await writeCodeReply(
+                                    from,
+                                    id,
+                                    data.mainId,
+                                    data.question,
+                                    user
+                                );
 
-                            break;
+                                break;
 
-                        case "fix-code":
-                            fixCode(from, id, data.question, data.code, user);
+                            case "fix-code":
+                                await fixCode(
+                                    from,
+                                    id,
+                                    data.question,
+                                    data.code,
+                                    user
+                                );
 
-                            break;
+                                break;
+                        }
+                    } catch (error: any) {
+                        // 任何一次生成出错都只影响这一轮，不能让进程挂掉
+                        console.error(
+                            "codex request failed:",
+                            type,
+                            id,
+                            error?.message || error
+                        );
+
+                        io.to(from).emit("codex", {
+                            type: "error",
+                            componentId: id,
+                            message: "这次没能生成回答，请再试一次",
+                        });
+                        io.to(from).emit("codex", {
+                            type: "done",
+                            componentId: id,
+                        });
                     }
                 });
             }
@@ -205,10 +242,16 @@ export interface IParsedExplainedDiffCodeResponse {
         explanation: string;
     }>;
     explanation?: string;
+    aside?: string;
+    sections?: ParsedSection[];
 }
 
 export interface IParsedAskQuestionResponse {
     answer?: string;
+    example?: string;
+    aside?: string;
+    codeTitle?: string;
+    sections?: ParsedSection[];
     cLibraryFunctions?: Array<{
         name: string;
         data: any;
@@ -218,6 +261,8 @@ export interface IParsedAskQuestionResponse {
 
 export interface IParsedExplainCodeResponse {
     explanation?: string;
+    aside?: string;
+    sections?: ParsedSection[];
     lines?: Array<{
         code: string;
         explanation: string;
@@ -249,11 +294,15 @@ interface IResponse {
 class IAskQuestionResponse implements IResponse {
     raw?: string;
     answer?: string;
+    example?: string;
+    aside?: string;
+    sections?: ParsedSection[];
     cLibraryFunctions?: Array<{
         name: string;
         data: any;
     }>;
     rawCode?: string;
+    codeTitle?: string;
     codeLinesCount?: number;
     codeParts?: Array<{
         title: string;
@@ -267,7 +316,12 @@ class IAskQuestionResponse implements IResponse {
     mask() {
         return {
             answer: this.answer,
+            example: this.example,
+            aside: this.aside,
+            sections: this.sections,
             cLibraryFunctions: this.cLibraryFunctions,
+            rawCode: this.rawCode,
+            codeTitle: this.codeTitle,
             codeLinesCount: this.codeLinesCount,
             codeParts: this.codeParts,
             suggestions: this.suggestions,
@@ -278,6 +332,8 @@ class IAskQuestionResponse implements IResponse {
 class IExplainCodeResponse implements IResponse {
     raw?: string;
     explanation?: string;
+    aside?: string;
+    sections?: ParsedSection[];
     cLibraryFunctions?: Array<{
         name: string;
         data: any;
@@ -291,6 +347,8 @@ class IExplainCodeResponse implements IResponse {
     mask() {
         return {
             explanation: this.explanation,
+            aside: this.aside,
+            sections: this.sections,
             cLibraryFunctions: this.cLibraryFunctions,
             lines: this.lines,
             suggestions: this.suggestions,
@@ -312,11 +370,15 @@ class IFixedCodeResponse implements IResponse {
         explanation: string;
     }>;
     explanation?: string;
+    aside?: string;
+    sections?: ParsedSection[];
 
     mask() {
         return {
             fixedCodeLinesCount: this.fixedCodeLinesCount,
             explanation: this.explanation,
+            aside: this.aside,
+            sections: this.sections,
             lines: this.lines,
         } as IFixedCodeResponse;
     }
@@ -332,7 +394,7 @@ async function explainCode(
 
     if (response?.finished) return;
 
-    const formattedCode = await formatCCode(removeComments(code.trim()));
+    const formattedCode = await formatCCode(removeComments((code || "").trim()));
     const mainPrompt = mainExplainCode(formattedCode.substring(0, 2500));
 
     let res = new IExplainCodeResponse();
@@ -344,6 +406,8 @@ async function explainCode(
         (text: string, parsed: IParsedExplainCodeResponse) => {
             res.raw = text;
             res.explanation = parsed.explanation;
+            res.aside = parsed.aside;
+            res.sections = parsed.sections;
             res.cLibraryFunctions = parsed.cLibraryFunctions;
             res.lines = parsed.lines;
 
@@ -416,8 +480,10 @@ async function writeCode(
         (text: string, parsed: IParsedAskQuestionResponse) => {
             res.raw = text;
             res.answer = parsed.answer;
+            res.example = parsed.example;
             res.cLibraryFunctions = parsed.cLibraryFunctions;
             res.rawCode = parsed.rawCode;
+            res.codeTitle = parsed.codeTitle;
 
             if (parsed.rawCode) {
                 res.codeLinesCount = parsed.rawCode.split("\n").length - 1 || 0;
@@ -495,7 +561,7 @@ async function askQuestion(
 
     if (response?.finished) return;
 
-    const mainPrompt = mainAskQuestion(question.substring(0, 500));
+    const mainPrompt = mainAskQuestion((question || "").substring(0, 500));
 
     let res = new IAskQuestionResponse();
 
@@ -506,8 +572,10 @@ async function askQuestion(
         (text: string, parsed: IParsedAskQuestionResponse) => {
             res.raw = text;
             res.answer = parsed.answer;
+            res.example = parsed.example;
             res.cLibraryFunctions = parsed.cLibraryFunctions;
             res.rawCode = parsed.rawCode;
+            res.codeTitle = parsed.codeTitle;
 
             if (parsed.rawCode) {
                 res.codeLinesCount = parsed.rawCode.split("\n").length - 1 || 0;
@@ -602,8 +670,10 @@ async function askQuestionFromCode(
         (text: string, parsed: IParsedAskQuestionResponse) => {
             res.raw = text;
             res.answer = parsed.answer;
+            res.example = parsed.example;
             res.cLibraryFunctions = parsed.cLibraryFunctions;
             res.rawCode = parsed.rawCode;
+            res.codeTitle = parsed.codeTitle;
 
             if (parsed.rawCode) {
                 res.codeLinesCount = parsed.rawCode.split("\n").length - 1 || 0;
@@ -682,9 +752,9 @@ async function fixCode(
 
     if (response?.finished) return;
 
-    const formattedCode = await formatCCode(removeComments(code.trim()));
+    const formattedCode = await formatCCode(removeComments((code || "").trim()));
     const fixCodePrompt = mainFixCode(
-        question.substring(0, 500),
+        (question || "").substring(0, 500),
         formattedCode.substring(0, 2500)
     );
 
@@ -724,6 +794,8 @@ async function fixCode(
             (text: string, parsed: IParsedExplainedDiffCodeResponse) => {
                 res.raw = text; // this is the real raw response (not from the previous fixed-code)
                 res.explanation = parsed.explanation;
+                res.aside = parsed.aside;
+                res.sections = parsed.sections;
                 res.lines = parsed.lines;
 
                 return res;
@@ -780,7 +852,7 @@ async function askQuestionReply(
                     .filter((fu) => fu.raw && fu.raw.length > 0)
                     .map((fu) => fu.raw),
             ],
-            question.substring(0, 500)
+            (question || "").substring(0, 500)
         );
 
         let res = new IAskQuestionResponse();
@@ -792,8 +864,10 @@ async function askQuestionReply(
             (text: string, parsed: IParsedAskQuestionResponse) => {
                 res.raw = text;
                 res.answer = parsed.answer;
+                res.example = parsed.example;
                 res.cLibraryFunctions = parsed.cLibraryFunctions;
                 res.rawCode = parsed.rawCode;
+                res.codeTitle = parsed.codeTitle;
 
                 if (parsed.rawCode) {
                     res.codeLinesCount =
@@ -820,7 +894,7 @@ async function askQuestionReply(
         }
 
         const suggestPrompt = suggestAskQuestion(
-            question.substring(0, 500),
+            (question || "").substring(0, 500),
             res.answer || ""
         );
 
@@ -884,7 +958,7 @@ async function writeCodeReply(
                     .filter((fu) => fu.raw && fu.raw.length > 0)
                     .map((fu) => fu.raw),
             ],
-            question.substring(0, 500)
+            (question || "").substring(0, 500)
         );
 
         let res = new IAskQuestionResponse();
@@ -896,8 +970,10 @@ async function writeCodeReply(
             (text: string, parsed: IParsedAskQuestionResponse) => {
                 res.raw = text;
                 res.answer = parsed.answer;
+                res.example = parsed.example;
                 res.cLibraryFunctions = parsed.cLibraryFunctions;
                 res.rawCode = parsed.rawCode;
+                res.codeTitle = parsed.codeTitle;
 
                 if (parsed.rawCode) {
                     res.codeLinesCount =
@@ -982,14 +1058,14 @@ async function askQuestionFromCodeReply(
         if (followUps[followUpIndex].finished) return;
 
         const replyPrompt = replyAskFromCode(
-            r?.data.code.substring(0, 2500),
+            (r?.data?.code || "").substring(0, 2500),
             [
                 r.data.raw,
                 ...r.followUps
                     .filter((fu) => fu.raw && fu.raw.length > 0)
                     .map((fu) => fu.raw),
             ],
-            question.substring(0, 500)
+            (question || "").substring(0, 500)
         );
 
         let res = new IAskQuestionResponse();
@@ -1001,8 +1077,10 @@ async function askQuestionFromCodeReply(
             (text: string, parsed: IParsedAskQuestionResponse) => {
                 res.raw = text;
                 res.answer = parsed.answer;
+                res.example = parsed.example;
                 res.cLibraryFunctions = parsed.cLibraryFunctions;
                 res.rawCode = parsed.rawCode;
+                res.codeTitle = parsed.codeTitle;
 
                 if (parsed.rawCode) {
                     res.codeLinesCount =
@@ -1029,8 +1107,8 @@ async function askQuestionFromCodeReply(
         }
 
         const suggestPrompt = suggestAskFromCode(
-            r?.data.code.substring(0, 2500),
-            question.substring(0, 500),
+            (r?.data?.code || "").substring(0, 2500),
+            (question || "").substring(0, 500),
             res.answer || ""
         );
 
@@ -1088,11 +1166,11 @@ async function explainCodeReply(
         if (followUps[followUpIndex].finished) return;
 
         const replyPrompt = replyExplainCode(
-            r?.data.code.substring(0, 2500),
+            (r?.data?.code || "").substring(0, 2500),
             r.followUps
                 .filter((fu) => fu.raw && fu.raw.length > 0)
                 .map((fu) => fu.raw || ""),
-            question.substring(0, 500)
+            (question || "").substring(0, 500)
         );
 
         let res = new IAskQuestionResponse();
@@ -1104,8 +1182,10 @@ async function explainCodeReply(
             (text: string, parsed: IParsedAskQuestionResponse) => {
                 res.raw = text;
                 res.answer = parsed.answer;
+                res.example = parsed.example;
                 res.cLibraryFunctions = parsed.cLibraryFunctions;
                 res.rawCode = parsed.rawCode;
+                res.codeTitle = parsed.codeTitle;
 
                 if (parsed.rawCode) {
                     res.codeLinesCount =
@@ -1132,7 +1212,7 @@ async function explainCodeReply(
         }
 
         const suggestPrompt = suggestExplainCode(
-            r?.data.code.substring(0, 2500)
+            (r?.data?.code || "").substring(0, 2500)
         );
 
         res = await codexStreamReader(

@@ -16,6 +16,15 @@ import { responseRouter } from "./routes/response-router";
 import { initializeSocket } from "./sockets/socket-handler";
 import env from "./utils/env";
 
+/* 单次大模型请求失败不应该拖垮整个服务（课堂上多人同时用，
+   一个异常就把进程带走会让所有人都用不了） */
+process.on("unhandledRejection", (reason: any) => {
+    console.error(
+        "[unhandledRejection]",
+        reason?.message || reason
+    );
+});
+
 const corsOptions = {
     origin: (origin: any, callback: any) => {
         const whitelist = env.WHITELISTED_DOMAINS.split(",").map((d) =>

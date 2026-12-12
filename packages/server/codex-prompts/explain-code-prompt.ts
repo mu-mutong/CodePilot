@@ -5,12 +5,22 @@ export interface ChatCompletionRequestMessage {
 }
 import { explainCodeParser, genericParser, suggestionsParser } from "./shared/parsers";
 
+const EXPLAIN_RULES = `你是面向初学者的 C 语言编程助教，负责解释代码。必须遵守：
+1. 全程用中文，语言通俗易懂，少用专业术语。[explanation] 先用一句话总述这段代码整体在做什么，再补一两句关键点，合计 200 个汉字左右；开头像「整体来说，……」这样自然地说，不要贴代码。
+2. 提到函数名、变量名、关键字、运算符时用反引号包起来（例如 \`swap\`、\`arr[j].score\`、\`*a\`、\`n - 1 - i\`），前端会渲染成带底色的代码块。
+3. 总述之后必须分段讲，格式固定：[section]: 起一个小标题，紧接着用一到多行 [section-text]: 写这一段正文。通常有两节：
+   - [section]: 分块看 —— 按行号范围把代码分成 2 到 3 块，每行 [section-text]: 以「第 1–4 行：」这样的范围开头，说明这一块在做什么；
+   - [section]: 你问的这一行 —— 针对学生问的那一处（或这段代码里最容易卡住的一两行）讲透，说清为什么必须这么写、换成别的写法会怎样。
+4. [annotated-code]: 逐行注释，用「 // 」分隔代码和注释，每行注释十几字以内，保留原有代码行，以 [end-annotated-code] 结尾。
+5. 最后用 [aside]: 写一句「顺带一提」，补充一个相关的小细节，比如把比较符号反过来会怎样、某个运算符的优先级、或是常见的边界情况，一两句话即可；相关标准库函数用 [c-library-functions]: 列出（逗号分隔）；最后以 [STOP-end-explain-code-STOP] 结束。`;
+
+const FOLLOWUP_RULES = `你是面向初学者的 C 语言编程助教。必须遵守：全程用中文，语言通俗易懂，少用术语；[answer] 正文控制在 200 个汉字左右，简洁作答。若问题与所给代码或 C 编程无关，不要冷冰冰拒答，用一句话引导回相关编程概念。输出格式：[answer]: 后接正文；需要展示代码时用 [code]: 开头、[code-title]: 写标题、[end-code] 结尾；相关函数用 [c-library-functions]: 列出；最后以 [STOP-end-question-answer-STOP] 结束。`;
+
 export const mainExplainCode = (code: string) => {
     const messages: Array<ChatCompletionRequestMessage> = [
         {
             role: "system",
-            content:
-                "provide a short overall [explanation] for the given code, and then display [annotated-code] where you explain each line of code",
+            content: EXPLAIN_RULES,
         },
         {
             role: "user",
@@ -19,78 +29,47 @@ nice code you got over there :)`,
         },
         {
             role: "assistant",
-            content: `[explanation]: this is not a C program! please enter a C program so that I can explain it to you.`,
+            content: `[explanation]: 这不像是一段 C 代码。请贴一段 C 程序，我来帮你逐行讲清楚它在做什么。`,
         },
         {
             role: "user",
             content: `[code]:
-#include <unistd.h>
-#include <arpa/inet.h>
-#include <netdb.h>
-#include <sys/socket.h>
+#include <stdio.h>
 
-#include "socket.h"
-
-void write_random_pieces(int soc, const char *message, int times) {
-    char piece[MAXCHARS];
-    int message_len = strlen(message);
-    int total_bytes = times * message_len;
-    int current_byte = 0;
-
-    while (current_byte < total_bytes) {
-        int piece_size = rand() % (MAXCHARS - MINCHARS + 1) + MINCHARS;
-        int bytes_left = total_bytes - current_byte;
-        if (piece_size > bytes_left) {
-            piece_size = bytes_left;
-        }
-
-        for (int i = 0; i < piece_size; i++) {
-            piece[i] = message[(current_byte + i) % message_len];
-        }
-        write(soc, piece, piece_size);
-        current_byte += piece_size;
+int main() {
+    int n = 5;
+    for (int i = 0; i < n; i++) {
+        printf("%d\\n", i);
     }
+    return 0;
 }`,
         },
         {
             role: "assistant",
-            content: `[explanation]: This code defines a function that generates a random message by repeatedly writing pieces of the input message to a socket with random piece sizes. It selects a random piece size between \`MINCHARS\` and \`MAXCHARS\` and writes that many characters to the socket until the total number of bytes sent is equal to the length of the input message multiplied by \`times\`. If the random piece size is larger than the number of bytes remaining to be sent, the function adjusts the piece size to ensure that the entire message is sent. The function uses modulo arithmetic to loop back to the beginning of the message when the end is reached.
+            content: `[explanation]: 整体来说，这段代码从 0 数到 4 并逐行打印出来。main 是程序入口，先定义整数 n 等于 5，再用 for 循环让 i 从 0 走到 4，每次打印当前的值，最后返回 0 表示正常结束。
+[section]: 分块看
+[section-text]: 第 1 行：引入输入输出库，有了它才能用 printf 往屏幕上打印。
+[section-text]: 第 3–8 行：程序主体。第 4 行准备好上限 5，第 5–7 行让 i 每次加 1，逐个打印，第 8 行报告程序正常结束。
+[section]: 你问的这一行
+[section-text]: i < n 里的 < 决定循环到 4 就停，如果写成 i <= n，就会多打一个 5。
+[aside]: 顺带一提，for 里的三段分别负责起步、判断和收尾，把 i++ 换成 i += 2 就能只打印偶数。
 [annotated-code]:
-#include <unistd.h> // \`unistd.h\` is needed for \`write()\`
-#include <arpa/inet.h> // \`arpa/inet.h\` is needed for \`inet_addr()\`
-#include <netdb.h> // \`netdb.h\` is needed for \`gethostbyname()\`
-#include <sys/socket.h> // \`sys/socket.h\` is needed for \`socket()\`
-
-#include "socket.h" // \`socket.h\` is probably a local header file that contains the function declaration for the \`write_random_pieces()\` function below
-
-void write_random_pieces(int soc, const char *message, int times) { // the function takes three arguments: a socket, a string, and an integer
-    char piece[MAXCHARS]; // declares a character array of size \`MAXCHARS\` to store the message
-    int message_len = strlen(message); // stores the length of the message in \`message_len\`
-    int total_bytes = times * message_len; // stores the total number of bytes to be sent in \`total_bytes\`
-    int current_byte = 0; // stores the number of bytes that have been sent in \`current_byte\`
-
-    while (current_byte < total_bytes) { // iterates until all the bytes have been sent
-        int piece_size = rand() % (MAXCHARS - MINCHARS + 1) + MINCHARS; // generates a random number between \`MINCHARS\` and \`MAXCHARS\` to determine the size of the message to be sent
-        int bytes_left = total_bytes - current_byte; // stores the number of bytes left to be sent in a variable
-        if (piece_size > bytes_left) { // if the size of the message to be sent is greater than the number of bytes left to be sent (which can happen if the random number generated is close to \`MAXCHARS\`)
-            piece_size = bytes_left; // sets the size of the message to be sent to the number of bytes left to be sent
-        }
-
-        for (int i = 0; i < piece_size; i++) { // iterates through each character in the message to be sent to the socket
-            piece[i] = message[(current_byte + i) % message_len]; // sets the character in the message to be sent to the socket to the character in the original message at the same position
-        }
-        write(soc, piece, piece_size); // sends the message to the socket
-        current_byte += piece_size; // increments the number of bytes that have been sent
+#include <stdio.h> // 引入输入输出库，才能用 printf
+int main() { // 程序主函数，从这里开始执行
+    int n = 5; // 定义整数 n，赋值为 5
+    for (int i = 0; i < n; i++) { // 让 i 从 0 循环到 4
+        printf("%d\\n", i); // 打印当前的 i 并换行
     }
+    return 0; // 返回 0，表示程序正常结束
 }
 [end-annotated-code]
-[c-library-functions]: write, rand, strlen
+[c-library-functions]: printf
 [STOP-end-explain-code-STOP]`,
         },
         {
             role: "user",
             content: `[code]:
-${code}`,
+${code}\n请用中文解释，总体说明约200字。`,
         },
     ];
 
@@ -99,7 +78,7 @@ ${code}`,
         stop: ["[STOP-end-explain-code-STOP]"],
         model: "deepseek-chat",
         temperature: 0.1,
-        max_tokens: 1536,
+        max_tokens: 2400,
         parser: (resTxt: string) => explainCodeParser(resTxt),
         raw: (resTxt: string) => `[code]:\n${code}\n${resTxt}`,
     };
@@ -113,65 +92,28 @@ export const replyExplainCode = (
     const messages: Array<ChatCompletionRequestMessage> = [
         {
             role: "system",
-            content:
-                "answer questions about the provided explained and annotated code below. questions should be about c programming.",
+            content: FOLLOWUP_RULES,
         },
         {
             role: "user",
             content: `[annotated-code]:
-void read_bitmap_metadata(FILE *image, int *pixel_array_offset, int *width, int *height) { // the function takes four arguments: a file pointer, and three pointers to integers
-    fseek(image, 10, SEEK_SET); // sets the file pointer to the 10th byte in the file
-    if (fread(pixel_array_offset, 4, 1, image) == 0) { // reads 4 bytes from the file and stores them in the \`pixel_array_offset\` pointer
-        perror("fread"); // prints an error message if the read fails
-        exit(1); // exits the program
-    }
-
-    fseek(image, 18, SEEK_SET); // sets the file pointer to the 18th byte in the file
-    if (fread(width, 4, 1, image) == 0) { // reads 4 bytes from the file and stores them in the \`width\` pointer
-        perror("fread"); // prints an error message if the read fails
-        exit(1); // exits the program
-    }
-    if (fread(height, 4, 1, image) == 0) { // reads 4 bytes from the file and stores them in the \`height\` pointer
-        perror("fread"); // prints an error message if the read fails
-        exit(1); // exits the program
-    }
+void foo(int n) { // 函数接收一个整数
+    return; // 直接返回
 }
-[question]: what does SEEK_SET do?`,
+[question]: 这个函数做了什么？`,
         },
         {
             role: "assistant",
-            content: `[answer]: \`SEEK_SET\` is a constant defined in the \`stdio.h\` header file that specifies the reference position used by the \`fseek()\` function to set the file position indicator. Specifically, \`SEEK_SET\` sets the position relative to the beginning of the file. In the provided code, \`fseek()\` is used to set the file pointer to a specific position in the file (10 and 18 bytes from the beginning of the file, respectively), so that the appropriate data can be read from the file using \`fread()\`.
+            content: `[answer]: 这个函数接收一个整数参数，但函数体里只有一条 return 语句，所以什么都不做就结束了。
 [STOP-end-question-answer-STOP]`,
         },
         {
             role: "user",
-            content: `[follow-up-question]: show me an example of different ways to use \`fseek()\` to set the file position indicator`,
+            content: `[follow-up-question]: 为什么它不返回具体的值？`,
         },
         {
             role: "assistant",
-            content: `[answer]: \`fseek()\` can be used with three different constants to set the file position indicator to different positions in the file. The constants are \`SEEK_SET\`, \`SEEK_CUR\`, and \`SEEK_END\`. \`SEEK_SET\` sets the position relative to the beginning of the file, \`SEEK_CUR\` sets the position relative to the current position of the file position indicator, and \`SEEK_END\` sets the position relative to the end of the file.
-[code]:
-[code-title]: reading file contents using fseek and ftell
-#include <stdio.h>
-#include <stdlib.h>
-
-int main() {
-    FILE *f = fopen("test.txt", "r");
-    fseek(f, 0, SEEK_END);
-    long int len = ftell(f);
-    
-    fseek(f, 0, SEEK_SET);
-    char *buf = (char *) malloc(len);
-    fread(buf, 1, len, f);
-    
-    fclose(f);
-    printf("%s", buf);
-    free(buf);
-
-    return 0;
-}
-[end-code]
-[c-library-functions]: fread, fseek, ftell, fopen, fclose, malloc, free, printf
+            content: `[answer]: 因为函数声明的返回类型是 void，表示不返回任何值。这种函数通常只执行一些操作，比如打印或修改外部变量，不需要把结果传回调用处。
 [STOP-end-question-answer-STOP]`,
         },
     ];
@@ -232,7 +174,7 @@ int main() {
 
     messages.push({
         role: "user",
-        content: `[follow-up-question]: ${newQuestion}`,
+        content: `[follow-up-question]: ${newQuestion}\n请用中文简洁回答，正文约200字。`,
     });
 
     return {
@@ -240,7 +182,7 @@ int main() {
         stop: ["[STOP-end-question-answer-STOP]"],
         model: "deepseek-chat",
         temperature: 0.15,
-        max_tokens: 1536,
+        max_tokens: 800,
         parser: (resTxt: string) => genericParser(resTxt),
         raw: (resTxt: string) =>
             `[follow-up-question]: ${newQuestion}\n${resTxt}`,
@@ -253,13 +195,13 @@ export const suggestExplainCode = (code: string) => {
         {
             role: "system",
             content:
-                "generate three follow-up questions based on the provided code. the questions should be about c programming, and could be about the topics covered in the code. the questions should be different from each other, single-line (short, max 100 chars) and thought-provoking to help with learning about c programming.",
+                "根据提供的 C 代码生成 3 个中文追问。每条不超过 30 字，单行，彼此不同、有启发性，围绕这段代码帮助学生理解 C 编程。只输出追问本身，不要解释。",
         },
         {
             role: "user",
             content: `[code]:
 ${code}
-[follow-up-questions]: generate three follow-up questions based on the provided code. the questions should be about c programming, and could be about the topics covered in the code. the questions should be different from each other, single-line (short, max 100 chars) and thought-provoking to help with learning about c programming.
+[follow-up-questions]: 根据这段代码生成 3 个中文追问，每条不超过 30 字，单行，有启发性：
 1.`,
         },
     ];
@@ -269,7 +211,7 @@ ${code}
         stop: ["4."],
         model: "deepseek-chat",
         temperature: 0.3,
-        max_tokens: 500,
+        max_tokens: 300,
         parser: (output: string) => suggestionsParser(output),
     };
 };
