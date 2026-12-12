@@ -8,7 +8,6 @@ export type Lang = "zh" | "en";
 export interface EntryCopy {
     label: string;
     hint: string;
-    badge: string;
     title: string;
     submitHint: string;
     button: string;
@@ -176,8 +175,7 @@ const zh: Dictionary = {
         ask: {
             label: "概念问答",
             hint: "一个知识点没弄懂",
-            badge: "入口一",
-            title: "概念问答 · 提一个问题",
+            title: "概念问答",
             submitHint: "回答以自然语言为主，不提供多行可执行代码",
             button: "提问",
             placeholder: "return 0 到底有什么用？不写会怎样？",
@@ -185,8 +183,7 @@ const zh: Dictionary = {
         read: {
             label: "代码理解",
             hint: "这段代码在做什么",
-            badge: "入口二",
-            title: "代码理解 · sort.c",
+            title: "代码理解",
             submitHint: "只解释这段代码在做什么，不给出改写后的代码",
             button: "解释这段代码",
             prompt: "你想弄懂哪一部分？",
@@ -196,8 +193,7 @@ const zh: Dictionary = {
         diag: {
             label: "错误诊断",
             hint: "报错在哪、为什么",
-            badge: "入口三",
-            title: "错误诊断 · input.c",
+            title: "错误诊断",
             submitHint: "只给位置、类型和修正方向，不生成改好的代码",
             button: "诊断这段代码",
             prompt: "出错的现象是什么？",
@@ -352,8 +348,7 @@ const en: Dictionary = {
         ask: {
             label: "Concept Q&A",
             hint: "One idea I don't get",
-            badge: "Entry 1",
-            title: "Concept Q&A · ask a question",
+            title: "Concept Q&A",
             submitHint:
                 "Answers stay in plain language — no multi-line runnable code",
             button: "Ask",
@@ -363,8 +358,7 @@ const en: Dictionary = {
         read: {
             label: "Code Reading",
             hint: "What does this code do",
-            badge: "Entry 2",
-            title: "Code Reading · sort.c",
+            title: "Code Reading",
             submitHint:
                 "Explains what this code does, without rewriting it for you",
             button: "Explain this code",
@@ -375,8 +369,7 @@ const en: Dictionary = {
         diag: {
             label: "Error Diagnosis",
             hint: "Where it breaks and why",
-            badge: "Entry 3",
-            title: "Error Diagnosis · input.c",
+            title: "Error Diagnosis",
             submitHint:
                 "Gives the location, the error type and the direction — not the fixed code",
             button: "Diagnose this code",

@@ -87,10 +87,7 @@ export const LangProvider = ({ children }: { children: React.ReactNode }) => {
 
     useEffect(() => {
         document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
-        document.title =
-            lang === "zh"
-                ? "CodePilot · C 语言编程助教"
-                : "CodePilot · C Programming Teaching Assistant";
+        document.title = "CodePilot";
     }, [lang]);
 
     const value = useMemo<LangContextValue>(() => {

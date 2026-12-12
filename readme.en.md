@@ -87,7 +87,7 @@ Key points:
 | Tooling | Lerna + npm workspaces (monorepo, `package-lock.json` is the only lockfile) |
 
 ```
-code-aid/
+CodePilot/
 ├── packages/
 │   ├── client/
 │   │   └── src/
@@ -222,7 +222,7 @@ A successful call returns `{"success":true,"token":"…","user":{…}}`; a dupli
 
 | Variable | Meaning |
 | --- | --- |
-| `MONGODB_URI` | MongoDB connection string, defaults to `mongodb://localhost:27017/code-aid` |
+| `MONGODB_URI` | MongoDB connection string, defaults to `mongodb://localhost:27017/CodePilot` |
 | `OPENAI_API_KEY` | DeepSeek API key; **keep it here only, never in the code** |
 | `OPENAI_ORG_ID` | Unused by DeepSeek, but the code checks that it exists; **leave it empty in the template, do not delete the line** |
 | `BASE_URL` | Model endpoint, defaults to `https://api.deepseek.com` |

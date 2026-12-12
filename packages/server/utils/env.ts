@@ -24,7 +24,7 @@ const BASE_URL = process.env.BASE_URL;
 
 // # ====================== 基础配置 ======================
 // // # MongoDB 连接地址（本地默认，格式：mongodb://[用户名:密码@]主机:端口/数据库名）
-// const MONGODB_URI=  "mongodb://localhost:27017/code-aid"
+// const MONGODB_URI=  "mongodb://localhost:27017/CodePilot"
 
 // // 服务端口前缀（最终端口 = PORT_PREFIX + NODE_APP_INSTANCE）
 // const PORT_PREFIX=3000

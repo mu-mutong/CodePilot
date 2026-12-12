@@ -87,7 +87,7 @@ Socket.IO handler（Express）
 | 工程 | Lerna + npm workspaces（monorepo，锁文件为 `package-lock.json`） |
 
 ```
-code-aid/
+CodePilot/
 ├── packages/
 │   ├── client/
 │   │   └── src/
@@ -222,7 +222,7 @@ curl -X POST http://localhost:30001/api/auth/signup \
 
 | 变量 | 说明 |
 | --- | --- |
-| `MONGODB_URI` | MongoDB 连接串，默认 `mongodb://localhost:27017/code-aid` |
+| `MONGODB_URI` | MongoDB 连接串，默认 `mongodb://localhost:27017/CodePilot` |
 | `OPENAI_API_KEY` | DeepSeek API Key，**只放这里，不要写进代码** |
 | `OPENAI_ORG_ID` | DeepSeek 用不到，但代码会检查它是否存在，**模板里留空即可，不要删行** |
 | `BASE_URL` | 模型接口地址，默认 `https://api.deepseek.com` |

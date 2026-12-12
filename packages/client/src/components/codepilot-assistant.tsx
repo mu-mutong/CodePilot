@@ -125,7 +125,6 @@ const buildEntryMeta = (copy: Dictionary) => {
         {
             label: string;
             hint: string;
-            badge: string;
             title: string;
             submitHint: string;
             button: string;
@@ -1898,9 +1897,6 @@ export const CodePilotAssistant = () => {
                                                     : t("top.editCode")}
                                             </button>
                                         )}
-                                        <span className="badge badge-gray">
-                                            {ENTRY_META[entry].badge}
-                                        </span>
                                     </div>
                                 </div>
 
