@@ -589,6 +589,169 @@ td code {
     line-height: 1.78;
 }
 
+/* 用法小样例：只在回答涉及具体语言要素时出现的小卡片 */
+.sample-card {
+    margin-top: 16px;
+    background: #FFFDF5;
+    border: 1px dashed #E4D7B7;
+    border-radius: 12px;
+    padding: 12px 15px 12px;
+}
+
+.sample-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.sample-tag {
+    font-size: 12px;
+    font-weight: 600;
+    color: #B4501E;
+    background: #FBEFD9;
+    border-radius: 6px;
+    padding: 2px 8px;
+}
+
+.sample-name {
+    font-family: 'Roboto Mono', Consolas, monospace;
+    font-size: 12.5px;
+    color: #8A6A1F;
+}
+
+.sample-note {
+    font-size: 13.5px;
+    color: #6B6152;
+    line-height: 1.78;
+    margin-bottom: 9px;
+}
+
+.sample-code {
+    font-family: 'Roboto Mono', Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.85;
+    color: #3D3D3D;
+    white-space: pre;
+    overflow-x: auto;
+    padding: 10px 12px;
+    background: #FBF7EC;
+    border-radius: 8px;
+}
+
+.sample-code .code-line {
+    display: block;
+    white-space: pre;
+}
+
+/* 伪代码：学生直接要代码时的降级产物。和「用法小样例」刻意区分：
+   小样例是带注释的短代码，这里是步骤式的方案，用偏冷的蓝灰色。 */
+.pseudo-card {
+    margin-top: 16px;
+    background: #F7FAFD;
+    border: 1px dashed #C9D8EA;
+    border-radius: 12px;
+    padding: 12px 15px;
+}
+
+.pseudo-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+}
+
+.pseudo-tag {
+    font-size: 12px;
+    font-weight: 600;
+    color: #2F5597;
+    background: #E6EEF9;
+    border-radius: 6px;
+    padding: 2px 8px;
+    white-space: nowrap;
+}
+
+.pseudo-name {
+    font-family: 'Roboto Mono', Consolas, monospace;
+    font-size: 12.5px;
+    color: #33507A;
+}
+
+.pseudo-hint {
+    margin-left: auto;
+    font-size: 11.5px;
+    color: #8A97A8;
+}
+
+.pseudo-code {
+    font-family: 'Roboto Mono', Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.9;
+    color: #33404F;
+    background: #FBFDFF;
+    border-radius: 8px;
+    padding: 10px 12px;
+    overflow-x: auto;
+}
+
+.pseudo-line {
+    white-space: pre;
+}
+
+/* 评分下方的文字评价：一次、简短、可选 */
+.comment-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.comment-input {
+    flex: 1;
+    height: 34px;
+    padding: 0 12px;
+    border: 1px solid var(--bg-tertiary);
+    border-radius: 10px;
+    background: #fff;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--text-primary);
+    outline: none;
+    transition: border-color .2s, box-shadow .2s;
+}
+
+.comment-input::placeholder {
+    color: #A8A093;
+}
+
+.comment-input:focus {
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 3px rgba(217, 119, 66, .12);
+}
+
+.comment-input:disabled {
+    background: #FAF8F3;
+    color: #8B8578;
+}
+
+.comment-submit {
+    height: 34px;
+    padding: 0 14px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: var(--accent-primary);
+    color: #fff;
+    font-size: 13px;
+    cursor: pointer;
+    transition: opacity .2s;
+}
+
+.comment-submit:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
 /* 追问按钮 */
 .follow-questions {
     margin-top: 18px;

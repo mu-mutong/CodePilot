@@ -1,5 +1,6 @@
 import express from "express";
 
+import { AlertModel } from "../models/alert";
 import { ResponseModel } from "../models/response";
 import { IUser, UserModel } from "../models/user";
 import { verifyUser } from "../utils/strategy";
@@ -1033,3 +1034,110 @@ adminRouter.get(
         }
     }
 );
+
+/* 敏感提问提醒：学生提到心理困扰、校园关系、伦理等话题时，
+   教师端在这里按时间倒序看到记录，并可以标记为已处理。 */
+adminRouter.get("/alerts", verifyUser, async (req, res) => {
+    const user = req.user as IUser;
+
+    if (user.role !== "admin") {
+        res.status(403).json({
+            message: "unauthorized access to /admin/alerts",
+            success: false,
+        });
+        return;
+    }
+
+    try {
+        const handled =
+            req.query.handled === undefined
+                ? undefined
+                : req.query.handled === "true";
+        const limit = Math.min(
+            parseInt(String(req.query.limit || "50"), 10) || 50,
+            200
+        );
+
+        const filter: any = {};
+        if (handled !== undefined) filter.handled = handled;
+
+        const [alerts, pending, high] = await Promise.all([
+            AlertModel.find(filter).sort({ time: -1 }).limit(limit).lean(),
+            AlertModel.countDocuments({ handled: false }),
+            AlertModel.countDocuments({ handled: false, level: "high" }),
+        ]);
+
+        res.json({
+            success: true,
+            alerts: alerts.map((a: any) => ({
+                id: String(a._id),
+                time: a.time,
+                userId: a.userId,
+                userName: a.userName,
+                username: a.username,
+                entry: a.entry,
+                type: a.type,
+                question: a.question,
+                category: a.category,
+                level: a.level,
+                reason: a.reason,
+                responseId: a.responseId,
+                followUpId: a.followUpId,
+                mainId: a.mainId,
+                handled: a.handled,
+                handledAt: a.handledAt,
+                note: a.note,
+            })),
+            counts: { pending, high },
+        });
+    } catch (error: any) {
+        console.error("load alerts failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "load alerts failed" });
+    }
+});
+
+adminRouter.post("/alerts/:id/handle", verifyUser, async (req, res) => {
+    const user = req.user as IUser;
+
+    if (user.role !== "admin") {
+        res.status(403).json({
+            message: "unauthorized access to /admin/alerts/:id/handle",
+            success: false,
+        });
+        return;
+    }
+
+    try {
+        const alert = await AlertModel.findByIdAndUpdate(
+            req.params.id,
+            {
+                handled: req.body?.handled === false ? false : true,
+                note:
+                    typeof req.body?.note === "string"
+                        ? req.body.note.slice(0, 500)
+                        : "",
+                handledBy: user.username,
+                handledAt: new Date(),
+            },
+            { new: true }
+        );
+
+        if (!alert) {
+            res.status(404).json({ success: false, message: "alert not found" });
+            return;
+        }
+
+        res.json({
+            success: true,
+            alert: {
+                id: String(alert._id),
+                handled: alert.handled,
+                handledAt: alert.handledAt,
+                note: alert.note,
+            },
+        });
+    } catch (error: any) {
+        console.error("handle alert failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "handle alert failed" });
+    }
+});

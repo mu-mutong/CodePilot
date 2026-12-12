@@ -61,10 +61,97 @@ export const sectionsParser = (r: string) => {
     };
 };
 
+/* 「用法小样例」插件：模型只在回答涉及具体语言要素（`return 0`、`break`、
+   库函数……）时才输出 [example] + [code] 这一对标记。这里把代码块单独摘出来，
+   免得它混进逐行注释（[annotated-code] / [explained-original-code]）里。 */
+export const codeBlockParser = (r: string) => {
+    let rawCode = "";
+    let codeTitle = "";
+    let inCode = false;
+
+    r.split("\n").forEach((raw) => {
+        const line = raw.trim();
+
+        if (line.startsWith("[code]:")) {
+            inCode = true;
+            return;
+        }
+        if (line.startsWith("[end-code]")) {
+            inCode = false;
+            return;
+        }
+        if (line.startsWith("[code-title]:")) {
+            // 模型有时把标题写在 [code]: 后面，这里优先当成标题摘掉，别混进代码
+            codeTitle = stripMarker(line, "[code-title]:");
+            return;
+        }
+        if (inCode) {
+            rawCode += raw + "\n";
+            return;
+        }
+    });
+
+    return { rawCode: rawCode.trim(), codeTitle };
+};
+
+/* 「伪代码」插件：学生直接要代码时，回答按课程约定降级成「思路 + 伪代码」。
+   模型用 [pseudo]: 起块、[pseudo-title]: 写标题、[end-pseudo] 收尾。
+   这块内容必须先摘掉，否则里面的 `[` 开头的行会被其它标记解析误吞。 */
+export const pseudoBlockParser = (r: string) => {
+    let pseudo = "";
+    let pseudoTitle = "";
+    let inPseudo = false;
+
+    r.split("\n").forEach((raw) => {
+        const line = raw.trim();
+
+        if (/^\[pseudo\]\s*[:：]?$/.test(line)) {
+            inPseudo = true;
+            return;
+        }
+        if (line.startsWith("[end-pseudo]") || line.startsWith("[end-pseudo-code]")) {
+            inPseudo = false;
+            return;
+        }
+        if (line.startsWith("[pseudo-title]")) {
+            pseudoTitle = line
+                .replace(/^\[pseudo-title\][:：]?\s*/, "")
+                .trim();
+            return;
+        }
+        if (inPseudo) pseudo += raw + "\n";
+    });
+
+    return { pseudo: pseudo.trim(), pseudoTitle };
+};
+
+/** 把伪代码块从原文里拿掉，交给 genericParser / sectionsParser 时不会被误解析 */
+const stripPseudoBlock = (r: string) => {
+    const kept: string[] = [];
+    let inPseudo = false;
+
+    r.split("\n").forEach((raw) => {
+        const line = raw.trim();
+
+        if (/^\[pseudo\]\s*[:：]?$/.test(line)) {
+            inPseudo = true;
+            return;
+        }
+        if (line.startsWith("[end-pseudo]") || line.startsWith("[end-pseudo-code]")) {
+            inPseudo = false;
+            return;
+        }
+        if (line.startsWith("[pseudo-title]")) return;
+        if (!inPseudo) kept.push(raw);
+    });
+
+    return kept.join("\n");
+};
+
 export const genericParser = (r: string) => {
     let obj: any = {};
     const stack: string[] = [];
-    const lines = r.split("\n");
+    const lines = stripPseudoBlock(r).split("\n");
 
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
@@ -105,10 +192,14 @@ export const genericParser = (r: string) => {
 
     obj.rawCode = obj.rawCode?.trim();
 
-    const extra = sectionsParser(r);
+    const extra = sectionsParser(stripPseudoBlock(r));
     if (extra.example) obj.example = extra.example;
     if (extra.aside) obj.aside = extra.aside;
     if (extra.sections.length > 0) obj.sections = extra.sections;
+
+    const pseudoBlock = pseudoBlockParser(r);
+    if (pseudoBlock.pseudo) obj.pseudo = pseudoBlock.pseudo;
+    if (pseudoBlock.pseudoTitle) obj.pseudoTitle = pseudoBlock.pseudoTitle;
 
     return obj as IParsedAskQuestionResponse;
 };
@@ -197,9 +288,16 @@ export const explainCodeParser = (r: string) => {
         }
     }
 
-    const extra = sectionsParser(r);
+    const extra = sectionsParser(stripPseudoBlock(r));
+    const sample = codeBlockParser(r);
+    const pseudoBlock = pseudoBlockParser(r);
     if (extra.aside) obj.aside = extra.aside;
     if (extra.sections.length > 0) obj.sections = extra.sections;
+    if (extra.example) obj.example = extra.example;
+    if (sample.rawCode) obj.rawCode = sample.rawCode;
+    if (sample.codeTitle) obj.codeTitle = sample.codeTitle;
+    if (pseudoBlock.pseudo) obj.pseudo = pseudoBlock.pseudo;
+    if (pseudoBlock.pseudoTitle) obj.pseudoTitle = pseudoBlock.pseudoTitle;
 
     return obj as IParsedExplainCodeResponse;
 };
@@ -252,9 +350,16 @@ export const diffFixedCodeParser = (txt: string) => {
         };
     });
 
-    const extra = sectionsParser(r);
+    const extra = sectionsParser(stripPseudoBlock(r));
+    const sample = codeBlockParser(r);
+    const pseudoBlock = pseudoBlockParser(r);
     if (extra.aside) obj.aside = extra.aside;
     if (extra.sections.length > 0) obj.sections = extra.sections;
+    if (extra.example) obj.example = extra.example;
+    if (sample.rawCode) obj.rawCode = sample.rawCode;
+    if (sample.codeTitle) obj.codeTitle = sample.codeTitle;
+    if (pseudoBlock.pseudo) obj.pseudo = pseudoBlock.pseudo;
+    if (pseudoBlock.pseudoTitle) obj.pseudoTitle = pseudoBlock.pseudoTitle;
 
     return obj as IParsedExplainedDiffCodeResponse;
 };

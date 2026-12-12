@@ -98,7 +98,8 @@ export const mainDiffFixedCode = (
                 "1) [high-level-explanation-of-changes]: 一段总述，200 个汉字以内，先用一句话说清有几处问题、现象由哪一处引起；\n" +
                 "2) 每一处问题用 [section]: 起标题，写成「问题一 · 第 7 行」这样的形式；紧跟一行 [section-badge]: 写明错误类型，例如「运行时错误 · 未定义行为」「逻辑 / 边界错误」「编译错误」；再用一到多行 [section-text]: 说明它为什么错、和你看到的现象怎么对应上，只讲位置和原因，不要贴修好的代码；\n" +
                 "3) 最后用 [section]: 修正方向，再用 [section-text]: 逐条说该往哪个方向改（可以指到具体行），但不出现完整代码；\n" +
-                "4) 结束时用 [aside]: 写一段「再深一层」，挑一个和这次错误相关的函数或机制（如 scanf、数组边界、指针与地址），把它讲清楚，80 个汉字以内。\n" +
+                "4) 如果这次问题牵涉到一个具体的库函数或关键字（例如 \`scanf\`、\`malloc\`、\`break\`、\`sizeof\`，或 \`arr[i]\` 这类写法），在 [aside] 之前给一段「用法小样例」：先 [example]: 写一句生活化的类比，说清它像什么、正确用法是什么感觉（40 个汉字以内），再用 [code]: 开头、[code-title]: 只写这个函数或关键字本身，中间用 2 到 5 行伪代码演示正确用法，行尾用「 // 」跟一句大白话注释，最后以 [end-code] 结束。示例要短、要轻松，不要写成修好后的完整代码。只挑最值得先讲的那一个；如果这次问题没有这类具体要素，就不要输出 [example] 和 [code]。\n" +
+                "5) 结束时用 [aside]: 写一段「再深一层」，挑一个和这次错误相关的函数或机制（如 scanf、数组边界、指针与地址），把它讲清楚，80 个汉字以内。\n" +
                 "全部用中文，通俗易懂；提到函数名、变量名、关键字、运算符时用反引号包起来（例如 \`scanf\`、\`arr[i]\`、\`<=\`），前端会渲染成带底色的代码块。最后以 [STOP-end-diff-fixed-code-STOP] 结束。",
         },
         {
@@ -234,6 +235,13 @@ void fib(int **arr, int count) {
 [section]: 修正方向
 [section-text]: 先把 *arr[i] 改成 (*arr)[i]，先解引用再取下标，动的才是数组里的元素。
 [section-text]: 再判断 count 的大小：小于 2 时补好前两个元素就结束，正常情况才进入循环。
+[example]: malloc 像去仓库借一块空地，只给你地址，里面有什么得你自己管。
+[code]:
+[code-title]: malloc
+int *p = malloc(10 * sizeof(int));   // 借 10 个 int 大小的空间
+if (p == NULL) return;               // 没借到就别往里写
+p[0] = 1;                            // 借到了才能放心用
+[end-code]
 [aside]: 再深一层：malloc 只负责给一块空间，里面的内容是不确定的；分配之后先判空、再决定写什么，这是使用动态内存的固定顺序。
 [STOP-end-diff-fixed-code-STOP]`,
         },
@@ -255,7 +263,7 @@ ${labeledOriginalCode}
         stop: ["[STOP-end-diff-fixed-code-STOP]"],
         model: "deepseek-chat",
         temperature: 0.05,
-        max_tokens: 1800,
+        max_tokens: 2000,
         parser: (resTxt: string) => diffFixedCodeParser(resTxt),
         raw: (resTxt: string) => `[code]:
 ${labeledOriginalCode}

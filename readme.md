@@ -29,8 +29,11 @@
 - **补充说明**：概念问答叫「举个例子」，代码理解叫「顺带一提」，错误诊断叫「再深一层」——固定补一个相关知识点，帮学生把概念连起来
 - **代码**：只读语法高亮（关键字 / 字符串 / 数字 / 函数名 / 预处理指令）+ 行号，诊断过的行有淡红底纹
 - **关键词**：函数名、变量名、运算符以行内代码胶囊显示，方便一眼定位
-- **追问建议**：每条回答附 3 个可点的后续问题，点了自动带进输入框
-- **评分**：每轮可打 1–5 星，写入本次交互记录
+- **用法小样例**：回答涉及 `return 0`、`break`、`scanf` 这类具体要素时才出现，给 2–5 行带注释的短代码；不相关就不出现
+- **伪代码**：学生直接要完整代码时，降级成「思路 + 伪代码」，步骤式、无分号、不产可运行代码
+- **追问建议**：每条回答附 3 个可点的后续问题，全部锚定在 C 编程上，点了自动带进输入框
+- **评分**：每轮可打 1–5 星；星星下面还有一个单行输入框，可以留下自己的一句文字评价（可选）
+- **敏感话题**：涉及心理困扰、校园关系、伦理时换成安抚式回答，并留一条记录给教师端
 
 ---
 
@@ -42,16 +45,19 @@
    │  ② socket.emit("codex", { type, id, data })
    ▼
 Socket.IO handler（Express）
-   │  ③ 拼提示词 → OpenAI SDK（baseURL = DeepSeek）
-   │  ④ 流式增量文本 → 标记解析器 parsers.ts
-   │  ⑤ 每解析出一段就 emit("response")，结束时 emit("done")
+   │  ③ 旁路分类 question-guard：这句是课程内 / 普通跑题 / 敏感话题
+   │     命中敏感才写 alerts 提醒老师，不阻塞下面的生成
+   │  ④ 拼提示词 → OpenAI SDK（baseURL = DeepSeek）
+   │  ⑤ 流式增量文本 → 标记解析器 parsers.ts
+   │  ⑥ 每解析出一段就 emit("response")，结束时 emit("done")
    ▼
-浏览器  ⑥ 按 responseId 分发到对应那一轮，增量渲染
+浏览器  ⑦ 按 responseId 分发到对应那一轮，增量渲染
 ```
 
 要点：
 
 - **解析是流式的**：模型边生成，前端边出字；解析器按标记切字段，不是等全文再解析。
+- **分类是旁路**：`question-guard` 有 6 秒超时，失败退回关键词、再退回"按正常提问处理"，不会让一次分类失败毁掉回答。
 - **分段之间不互相覆盖**：流式补丁只覆盖本次真正带来的字段，避免后一段把前一段冲掉。
 - **失败只影响这一轮**：handler 全部 `await` + `try/catch`，出错时回 `{type:"error"}` 再 `done`，服务进程不会被一次生成异常带走。
 
@@ -80,13 +86,14 @@ code-aid/
 │   └── server/
 │       ├── server.ts                                # 入口、路由挂载、进程级兜底
 │       ├── sockets/socket-handler.ts                # 各生成流程 + 流式回传
+│       ├── sockets/question-guard.ts                # 提问分类：课程内 / 跑题 / 敏感 + 留痕
 │       ├── codex-prompts/                           # 提示词与解析器
 │       │   ├── ask-question-prompt.ts
 │       │   ├── explain-code-prompt.ts
 │       │   ├── fix-code-prompt.ts
 │       │   └── shared/{parsers,agents}.ts
 │       ├── routes/                                  # auth / codex / responses / admin
-│       └── models/{response,user}.ts
+│       └── models/{response,user,alert}.ts
 ├── .githooks/pre-commit                             # 提交前拦截 .env 与密钥
 └── readme.md
 ```
@@ -184,7 +191,8 @@ curl -X POST http://localhost:30001/api/auth/signup \
 | --- | --- |
 | `[answer]:` | 正文 |
 | `[example]:` | 举个例子 |
-| `[code]:` … `[end-code]` | 示例代码片段，`[code-title]:` 是它的标题 |
+| `[code]:` … `[end-code]` | 用法小样例，`[code-title]:` 是它的标题 |
+| `[pseudo]:` … `[end-pseudo]` | 伪代码（要代码时的降级产物），`[pseudo-title]:` 是它的标题 |
 | `[c-library-functions]:` | 涉及的标准库函数，逗号分隔 |
 | `[STOP-end-question-answer-STOP]` | 结束 |
 
@@ -194,6 +202,7 @@ curl -X POST http://localhost:30001/api/auth/signup \
 | --- | --- |
 | `[explanation]:` | 整体说明 |
 | `[annotated-code]:` … `[end-annotated-code]` | 逐行注释，格式为 `代码 // 注释` |
+| `[pseudo]:` … `[end-pseudo]` | 追问要代码时给的伪代码 |
 | `[aside]:` | 顺带一提 |
 | `[STOP-end-explain-code-STOP]` | 结束 |
 
@@ -209,13 +218,17 @@ curl -X POST http://localhost:30001/api/auth/signup \
 
 ---
 
-## 8. 教学策略（三条硬规则）
+## 8. 教学策略（五条硬规则）
 
 写在提示词里，是这套系统的设计底线：
 
 1. **控制篇幅**：正文约 200 汉字。回答越长，学生越不想读，认知负担越重。
-2. **不拒答，但锚定**：问题与编程无关时不冷冰冰拒答，先用一句话说明超出范围，再引回一个相关的 C 概念。
-3. **不代写完整系统**：要求"写个通讯录管理系统"时，给 3–4 步思路 + 关键片段 / 伪代码，不产出整段可运行代码。
+2. **内容锚定**：只答 C 编程与计算机基础。跑题时用一句话说明超出范围，随即引回一个相关概念，**绝不展开原话题**；推荐的 3 个追问也必须是 C 编程问题。
+3. **降级不代写**：学生要"完整代码 / 源码 / 帮我写一个"时，给 3–4 步思路 + `[pseudo]` 伪代码块，不产出整段可运行代码。伪代码块必须有 5–10 行实际内容。
+4. **敏感话题分层**：先判断这句话属于哪一类，两类走完全不同的处理——
+   - **普通跑题**（游戏、影视、明星、如何入侵网站）：说明与课堂无关，拒绝提供有害做法，引回 C 编程；**不通知老师**，学生可以随便问。
+   - **敏感话题**（心理困扰、自伤、霸凌、家庭暴力、伦理）：不拒答、不说教，先真诚安抚、不追问细节，明确告知"这条留言会同步给任课老师"，再轻轻引回课堂；同时在后台留一条 `alerts` 记录。
+5. **不纠缠**：遇到争议性社会议题，只回应情绪、不评价立场，把话题带回课堂。
 
 ---
 
@@ -234,8 +247,24 @@ curl -X POST http://localhost:30001/api/auth/signup \
 }
 ```
 
-- 主问题评分写 `feedback`，追问评分写对应 `followUps[i].feedback`
+- 主问题评分写 `feedback`，追问评分写对应 `followUps[i].feedback`；星级下方那句文字评价写进 `feedback.reason`
 - 相关接口：`POST /api/responses/init-response`、`init-follow-up`、`set-feedback`，`GET /api/responses/latest`
+
+敏感提问单独落在 `alerts` 集合，普通跑题不会写进来：
+
+```
+{
+  time, userId, userName, username,
+  entry, type, question,                 // 学生原话（截断前 500 字）
+  category, level,                       // 心理安全 / 高风险 · level=high|medium
+  reason,                                // 命中关键词，或模型给出的归类理由
+  responseId, followUpId, mainId,        // 方便回看当时的回答
+  handled, handledBy, handledAt, note    // 教师处理状态
+}
+```
+
+- 教师端：`GET /api/admin/alerts?handled=false`（返回列表 + 待处理/高风险计数）、`POST /api/admin/alerts/:id/handle`
+- 同一个学生 10 分钟内重复问同一句，只记一条；分类服务不可用时退回关键词判断，**不确定就按正常提问处理**，不误报
 
 ---
 
@@ -258,6 +287,7 @@ curl -X POST http://localhost:30001/api/auth/signup \
 
 - `utils/env.ts` 中 `JWT_SECRET` 实际取自 `SESSION_EXPIRY`，这是历史遗留的赋值错误，尚未修复；在此之前请把 `SESSION_EXPIRY` 当作 JWT 签名密钥来理解。
 - 后端没有 `fix-code-reply`，错误诊断的追问按一次新的诊断提交处理；前端把它归到同一轮窗口里显示，评分写它自己的记录 id。
+- 敏感提问提醒只做了后端接口，还没有教师端界面：`GET /api/admin/alerts` 需要以 `role="admin"` 的账号调用，库里默认账号是普通学生角色。
 - `yarn.lock` 损坏，暂时只能绕开 yarn 安装依赖。
 - 前端只做了本地开发配置，生产构建与部署（CSP、缓存、反向代理）尚未配置。
 

@@ -40,6 +40,7 @@ import {
     suggestWriteCode,
 } from "../codex-prompts/write-code-prompt";
 import { ResponseModel } from "../models/response";
+import { anchorSuggestions, guardQuestion } from "./question-guard";
 import { IUser, UserModel } from "../models/user";
 import { openai } from "../utils/codex";
 import env from "../utils/env";
@@ -95,6 +96,26 @@ export const initializeSocket = (server: http.Server) => {
                             "[size]:",
                             JSON.stringify(data).length
                         );
+
+                        /* 提问护栏：判断这句话是「课程内 / 普通跑题 / 敏感话题」。
+                           分类与留痕都放在后台跑，回答照常生成，不增加等待时间。
+                           普通跑题不打扰老师，只有涉及身心安全、伦理的才写 alert。 */
+                        if (
+                            typeof data?.question === "string" &&
+                            data.question.trim() &&
+                            type !== "fix-code"
+                        ) {
+                            const isReply = type.endsWith("-reply");
+
+                            void guardQuestion({
+                                question: data.question,
+                                user,
+                                type,
+                                responseId: isReply ? data?.mainId : id,
+                                followUpId: isReply ? id : undefined,
+                                mainId: data?.mainId,
+                            });
+                        }
 
                         switch (type) {
                             case "ask-question":
@@ -243,6 +264,11 @@ export interface IParsedExplainedDiffCodeResponse {
     }>;
     explanation?: string;
     aside?: string;
+    example?: string;
+    codeTitle?: string;
+    rawCode?: string;
+    pseudo?: string;
+    pseudoTitle?: string;
     sections?: ParsedSection[];
 }
 
@@ -251,6 +277,8 @@ export interface IParsedAskQuestionResponse {
     example?: string;
     aside?: string;
     codeTitle?: string;
+    pseudo?: string;
+    pseudoTitle?: string;
     sections?: ParsedSection[];
     cLibraryFunctions?: Array<{
         name: string;
@@ -262,6 +290,11 @@ export interface IParsedAskQuestionResponse {
 export interface IParsedExplainCodeResponse {
     explanation?: string;
     aside?: string;
+    example?: string;
+    codeTitle?: string;
+    pseudo?: string;
+    pseudoTitle?: string;
+    rawCode?: string;
     sections?: ParsedSection[];
     lines?: Array<{
         code: string;
@@ -303,6 +336,9 @@ class IAskQuestionResponse implements IResponse {
     }>;
     rawCode?: string;
     codeTitle?: string;
+    /* 伪代码：学生直接要代码时，降级成「思路 + 伪代码」 */
+    pseudo?: string;
+    pseudoTitle?: string;
     codeLinesCount?: number;
     codeParts?: Array<{
         title: string;
@@ -322,6 +358,8 @@ class IAskQuestionResponse implements IResponse {
             cLibraryFunctions: this.cLibraryFunctions,
             rawCode: this.rawCode,
             codeTitle: this.codeTitle,
+            pseudo: this.pseudo,
+            pseudoTitle: this.pseudoTitle,
             codeLinesCount: this.codeLinesCount,
             codeParts: this.codeParts,
             suggestions: this.suggestions,
@@ -333,6 +371,12 @@ class IExplainCodeResponse implements IResponse {
     raw?: string;
     explanation?: string;
     aside?: string;
+    /* 用法小样例：只有回答涉及具体语言要素时才会有值 */
+    example?: string;
+    rawCode?: string;
+    codeTitle?: string;
+    pseudo?: string;
+    pseudoTitle?: string;
     sections?: ParsedSection[];
     cLibraryFunctions?: Array<{
         name: string;
@@ -348,6 +392,11 @@ class IExplainCodeResponse implements IResponse {
         return {
             explanation: this.explanation,
             aside: this.aside,
+            example: this.example,
+            rawCode: this.rawCode,
+            codeTitle: this.codeTitle,
+            pseudo: this.pseudo,
+            pseudoTitle: this.pseudoTitle,
             sections: this.sections,
             cLibraryFunctions: this.cLibraryFunctions,
             lines: this.lines,
@@ -371,6 +420,12 @@ class IFixedCodeResponse implements IResponse {
     }>;
     explanation?: string;
     aside?: string;
+    /* 用法小样例：只有诊断牵涉到具体函数/关键字时才出现 */
+    example?: string;
+    rawCode?: string;
+    codeTitle?: string;
+    pseudo?: string;
+    pseudoTitle?: string;
     sections?: ParsedSection[];
 
     mask() {
@@ -378,6 +433,11 @@ class IFixedCodeResponse implements IResponse {
             fixedCodeLinesCount: this.fixedCodeLinesCount,
             explanation: this.explanation,
             aside: this.aside,
+            example: this.example,
+            rawCode: this.rawCode,
+            codeTitle: this.codeTitle,
+            pseudo: this.pseudo,
+            pseudoTitle: this.pseudoTitle,
             sections: this.sections,
             lines: this.lines,
         } as IFixedCodeResponse;
@@ -407,6 +467,11 @@ async function explainCode(
             res.raw = text;
             res.explanation = parsed.explanation;
             res.aside = parsed.aside;
+            res.example = parsed.example;
+            res.rawCode = parsed.rawCode;
+            res.codeTitle = parsed.codeTitle;
+            res.pseudo = parsed.pseudo;
+            res.pseudoTitle = parsed.pseudoTitle;
             res.sections = parsed.sections;
             res.cLibraryFunctions = parsed.cLibraryFunctions;
             res.lines = parsed.lines;
@@ -425,7 +490,7 @@ async function explainCode(
             responseId,
             suggestPrompt,
             (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-                res.suggestions = parsed.suggestions;
+                res.suggestions = anchorSuggestions(parsed.suggestions, "read");
 
                 return res;
             }
@@ -484,6 +549,8 @@ async function writeCode(
             res.cLibraryFunctions = parsed.cLibraryFunctions;
             res.rawCode = parsed.rawCode;
             res.codeTitle = parsed.codeTitle;
+            res.pseudo = parsed.pseudo;
+            res.pseudoTitle = parsed.pseudoTitle;
 
             if (parsed.rawCode) {
                 res.codeLinesCount = parsed.rawCode.split("\n").length - 1 || 0;
@@ -493,7 +560,7 @@ async function writeCode(
         }
     );
 
-    if (res.rawCode) {
+    if (res.rawCode && needsPseudoCode(res.rawCode)) {
         const pseudoPrompt = codeToPseudocode(res.rawCode);
 
         res = await codexStreamReader(
@@ -518,7 +585,7 @@ async function writeCode(
         responseId,
         suggestPrompt,
         (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-            res.suggestions = parsed.suggestions;
+            res.suggestions = anchorSuggestions(parsed.suggestions, "write");
 
             return res;
         }
@@ -576,6 +643,8 @@ async function askQuestion(
             res.cLibraryFunctions = parsed.cLibraryFunctions;
             res.rawCode = parsed.rawCode;
             res.codeTitle = parsed.codeTitle;
+            res.pseudo = parsed.pseudo;
+            res.pseudoTitle = parsed.pseudoTitle;
 
             if (parsed.rawCode) {
                 res.codeLinesCount = parsed.rawCode.split("\n").length - 1 || 0;
@@ -585,7 +654,7 @@ async function askQuestion(
         }
     );
 
-    if (res.rawCode) {
+    if (res.rawCode && needsPseudoCode(res.rawCode)) {
         const pseudoPrompt = codeToPseudocode(res.rawCode);
 
         res = await codexStreamReader(
@@ -610,7 +679,7 @@ async function askQuestion(
         responseId,
         suggestPrompt,
         (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-            res.suggestions = parsed.suggestions;
+            res.suggestions = anchorSuggestions(parsed.suggestions, "ask");
 
             return res;
         }
@@ -674,6 +743,8 @@ async function askQuestionFromCode(
             res.cLibraryFunctions = parsed.cLibraryFunctions;
             res.rawCode = parsed.rawCode;
             res.codeTitle = parsed.codeTitle;
+            res.pseudo = parsed.pseudo;
+            res.pseudoTitle = parsed.pseudoTitle;
 
             if (parsed.rawCode) {
                 res.codeLinesCount = parsed.rawCode.split("\n").length - 1 || 0;
@@ -683,7 +754,7 @@ async function askQuestionFromCode(
         }
     );
 
-    if (res.rawCode) {
+    if (res.rawCode && needsPseudoCode(res.rawCode)) {
         const pseudoPrompt = codeToPseudocode(res.rawCode);
 
         res = await codexStreamReader(
@@ -709,7 +780,7 @@ async function askQuestionFromCode(
         responseId,
         suggestPrompt,
         (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-            res.suggestions = parsed.suggestions;
+            res.suggestions = anchorSuggestions(parsed.suggestions, "ask");
 
             return res;
         }
@@ -795,6 +866,11 @@ async function fixCode(
                 res.raw = text; // this is the real raw response (not from the previous fixed-code)
                 res.explanation = parsed.explanation;
                 res.aside = parsed.aside;
+                res.example = parsed.example;
+                res.rawCode = parsed.rawCode;
+                res.codeTitle = parsed.codeTitle;
+                res.pseudo = parsed.pseudo;
+                res.pseudoTitle = parsed.pseudoTitle;
                 res.sections = parsed.sections;
                 res.lines = parsed.lines;
 
@@ -868,6 +944,8 @@ async function askQuestionReply(
                 res.cLibraryFunctions = parsed.cLibraryFunctions;
                 res.rawCode = parsed.rawCode;
                 res.codeTitle = parsed.codeTitle;
+                res.pseudo = parsed.pseudo;
+                res.pseudoTitle = parsed.pseudoTitle;
 
                 if (parsed.rawCode) {
                     res.codeLinesCount =
@@ -878,7 +956,7 @@ async function askQuestionReply(
             }
         );
 
-        if (res.rawCode) {
+        if (res.rawCode && needsPseudoCode(res.rawCode)) {
             const pseudoPrompt = codeToPseudocode(res.rawCode);
 
             res = await codexStreamReader(
@@ -903,7 +981,7 @@ async function askQuestionReply(
             replyId,
             suggestPrompt,
             (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-                res.suggestions = parsed.suggestions;
+                res.suggestions = anchorSuggestions(parsed.suggestions, "ask");
 
                 return res;
             }
@@ -974,6 +1052,8 @@ async function writeCodeReply(
                 res.cLibraryFunctions = parsed.cLibraryFunctions;
                 res.rawCode = parsed.rawCode;
                 res.codeTitle = parsed.codeTitle;
+                res.pseudo = parsed.pseudo;
+                res.pseudoTitle = parsed.pseudoTitle;
 
                 if (parsed.rawCode) {
                     res.codeLinesCount =
@@ -984,7 +1064,7 @@ async function writeCodeReply(
             }
         );
 
-        if (res.rawCode) {
+        if (res.rawCode && needsPseudoCode(res.rawCode)) {
             const pseudoPrompt = codeToPseudocode(res.rawCode);
 
             res = await codexStreamReader(
@@ -1009,7 +1089,7 @@ async function writeCodeReply(
             replyId,
             suggestPrompt,
             (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-                res.suggestions = parsed.suggestions;
+                res.suggestions = anchorSuggestions(parsed.suggestions, "write");
 
                 return res;
             }
@@ -1081,6 +1161,8 @@ async function askQuestionFromCodeReply(
                 res.cLibraryFunctions = parsed.cLibraryFunctions;
                 res.rawCode = parsed.rawCode;
                 res.codeTitle = parsed.codeTitle;
+                res.pseudo = parsed.pseudo;
+                res.pseudoTitle = parsed.pseudoTitle;
 
                 if (parsed.rawCode) {
                     res.codeLinesCount =
@@ -1091,7 +1173,7 @@ async function askQuestionFromCodeReply(
             }
         );
 
-        if (res.rawCode) {
+        if (res.rawCode && needsPseudoCode(res.rawCode)) {
             const pseudoPrompt = codeToPseudocode(res.rawCode);
 
             res = await codexStreamReader(
@@ -1117,7 +1199,7 @@ async function askQuestionFromCodeReply(
             replyId,
             suggestPrompt,
             (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-                res.suggestions = parsed.suggestions;
+                res.suggestions = anchorSuggestions(parsed.suggestions, "ask");
 
                 return res;
             }
@@ -1186,6 +1268,8 @@ async function explainCodeReply(
                 res.cLibraryFunctions = parsed.cLibraryFunctions;
                 res.rawCode = parsed.rawCode;
                 res.codeTitle = parsed.codeTitle;
+                res.pseudo = parsed.pseudo;
+                res.pseudoTitle = parsed.pseudoTitle;
 
                 if (parsed.rawCode) {
                     res.codeLinesCount =
@@ -1196,7 +1280,7 @@ async function explainCodeReply(
             }
         );
 
-        if (res.rawCode) {
+        if (res.rawCode && needsPseudoCode(res.rawCode)) {
             const pseudoPrompt = codeToPseudocode(res.rawCode);
 
             res = await codexStreamReader(
@@ -1220,7 +1304,7 @@ async function explainCodeReply(
             replyId,
             suggestPrompt,
             (text: string, parsed: IParsedSuggestedQuestionsResponse) => {
-                res.suggestions = parsed.suggestions;
+                res.suggestions = anchorSuggestions(parsed.suggestions, "read");
 
                 return res;
             }
@@ -1358,6 +1442,11 @@ async function explainCodeReply(
 //             reject(error);
 //         }
 //     });
+// 只有真正多行的代码才值得再花一次模型调用去做伪代码；
+// 「用法小样例」那种几行片段直接跳过，省一次往返，推荐追问也能更快出来。
+const needsPseudoCode = (code?: string) =>
+    (code || "").split("\n").filter((line) => line.trim()).length > 8;
+
 const codexStreamReader = async (
     from: string,
     componentId: string,

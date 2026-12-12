@@ -57,6 +57,9 @@ interface Round {
     lines?: LineNote[];
     sampleCode?: string;
     codeTitle?: string;
+    /* 伪代码：学生直接要代码时，后端降级成「思路 + 伪代码」 */
+    pseudo?: string;
+    pseudoTitle?: string;
     codeParts?: Array<{
         title: string;
         lines: Array<{ code: string; explanation?: string }>;
@@ -422,7 +425,11 @@ const highlightLine = (line: string): string => {
 };
 
 /** 整段代码渲染成原型里的 .code-line 行结构；hit 里的行加高亮底色 */
-const highlightCode = (code: string, hits?: Set<string>): string =>
+const highlightCode = (
+    code: string,
+    hits?: Set<string>,
+    withLn = true
+): string =>
     code
         .split("\n")
         .map((line, index) => {
@@ -431,9 +438,10 @@ const highlightCode = (code: string, hits?: Set<string>): string =>
                 hits.size > 0 &&
                 line.trim().length > 0 &&
                 hits.has(line.trim());
+            const ln = withLn ? `<span class="ln">${index + 1}</span>` : "";
             return (
                 `<span class="code-line${hit ? " hit" : ""}">` +
-                `<span class="ln">${index + 1}</span>` +
+                ln +
                 `${highlightLine(line)}</span>`
             );
         })
@@ -524,6 +532,116 @@ const Tips = ({
         </div>
     );
 };
+
+/* ---------------------------- 用法小样例（插件） ----------------------------
+ * 回答里出现具体语言要素（`return 0`、`break`、`scanf` 这类库函数……）时才渲染：
+ * 先用一句生活化的类比说清用法，再给 2–5 行伪代码。内容不相关时后端不会给数据，
+ * 这里自然什么都不出现。
+ */
+const SampleShowcase = ({
+    title,
+    note,
+    code,
+}: {
+    title?: string;
+    note?: string;
+    code: string;
+}) => {
+    const name = (title || "").replace(/`/g, "").trim();
+
+    return (
+        <div className="sample-card">
+            <div className="sample-head">
+                <span className="sample-tag">用法小样例</span>
+                {name && <span className="sample-name">{name}</span>}
+            </div>
+            {note && (
+                <div
+                    className="sample-note"
+                    dangerouslySetInnerHTML={{
+                        __html: inlineHtml(note.replace(TIP_PREFIX, "")),
+                    }}
+                />
+            )}
+            <div
+                className="sample-code"
+                dangerouslySetInnerHTML={{
+                    __html: highlightCode(code, undefined, false),
+                }}
+            />
+        </div>
+    );
+};
+
+/* ---------------------------- 伪代码（降级产物） ----------------------------
+ * 学生直接要「完整代码」时，后端按课程约定降级成「思路 + 伪代码」。
+ * 这一块和「用法小样例」是两件事：小样例是带注释的短代码，这里是步骤式的方案。
+ */
+const PseudoCard = ({ title, code }: { title?: string; code: string }) => {
+    const name = (title || "").replace(/`/g, "").trim();
+    const lines = (code || "").split("\n");
+
+    return (
+        <div className="pseudo-card">
+            <div className="pseudo-head">
+                <span className="pseudo-tag">思路 · 伪代码</span>
+                {name && <span className="pseudo-name">{name}</span>}
+                <span className="pseudo-hint">按课程约定，不给完整代码</span>
+            </div>
+            <div className="pseudo-code">
+                {lines.map((line, index) => (
+                    <div className="pseudo-line" key={index}>
+                        {line.trim() ? line : "\u00A0"}
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+};
+
+/* ---------------------------- 评分下的文字评价 ----------------------------
+ * 给一次留下自己那句话的机会：不计星、不必长，提交后不再改。
+ */
+const CommentBox = ({
+    value,
+    done,
+    onChange,
+    onSubmit,
+}: {
+    value: string;
+    done: boolean;
+    onChange: (value: string) => void;
+    onSubmit: () => void;
+}) => (
+    <div className="comment-row">
+        <input
+            className="comment-input"
+            value={value}
+            maxLength={200}
+            placeholder={
+                done
+                    ? "评价已记录，谢谢你的这句话"
+                    : "想补充一句？比如哪里还没讲清楚（可选）"
+            }
+            disabled={done}
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    onSubmit();
+                }
+            }}
+        />
+        <button
+            type="button"
+            className="comment-submit"
+            disabled={done || !value.trim()}
+            onClick={onSubmit}
+        >
+            {done ? "已提交" : "提交"}
+        </button>
+    </div>
+);
 
 /* ---------------------------- 卡内追问输入框 ---------------------------- */
 
@@ -624,6 +742,9 @@ export const CodePilotAssistant = () => {
     });
     const [folded, setFolded] = useState<Record<string, boolean>>({});
     const [ratings, setRatings] = useState<Record<string, number>>({});
+    /* 评分下面的一次性文字评价：写自己的话，不强制 */
+    const [comments, setComments] = useState<Record<string, string>>({});
+    const [commentDone, setCommentDone] = useState<Record<string, boolean>>({});
     /** 代码区默认按原型只读展示（带语法着色），点「编辑代码」才切成输入框 */
     const [editing, setEditing] = useState<Record<Entry, boolean>>({
         ask: false,
@@ -765,6 +886,9 @@ export const CodePilotAssistant = () => {
                         patch.sampleCode = data.rawCode;
                     if (data.codeTitle !== undefined)
                         patch.codeTitle = data.codeTitle;
+                    if (data.pseudo !== undefined) patch.pseudo = data.pseudo;
+                    if (data.pseudoTitle !== undefined)
+                        patch.pseudoTitle = data.pseudoTitle;
                     if (data.codeParts !== undefined)
                         patch.codeParts = data.codeParts;
                     if (data.suggestions !== undefined)
@@ -1054,6 +1178,38 @@ export const CodePilotAssistant = () => {
         }
     };
 
+    /* 评分下面那句文字评价，走同一个接口的 reason 字段 */
+    const sendComment = async (round: Round) => {
+        const text = (comments[round.id] || "").trim();
+
+        if (!text) {
+            showToast("先写一句评价再提交");
+            return;
+        }
+
+        if (!ratings[round.id]) {
+            showToast("先点一下星星打分，再写评价");
+            return;
+        }
+
+        const mainId = round.standalone ? round.id : round.mainId || round.id;
+        const followUpId = round.reply && !round.standalone ? round.id : null;
+
+        try {
+            await apiSetFeedback(
+                context?.token,
+                mainId,
+                followUpId,
+                ratings[round.id],
+                text.slice(0, 200)
+            );
+            setCommentDone((prev) => ({ ...prev, [round.id]: true }));
+            showToast("评价已提交，谢谢你的反馈");
+        } catch (error) {
+            showToast("评价提交失败，请稍后再试");
+        }
+    };
+
     /* ------------------------------ 渲染 ------------------------------ */
 
     const currentRounds = rounds[active];
@@ -1094,6 +1250,8 @@ export const CodePilotAssistant = () => {
             !!round.explanation ||
             !!round.example ||
             !!round.aside ||
+            !!round.sampleCode ||
+            !!round.pseudo ||
             (round.sections && round.sections.length > 0) ||
             (round.lines && round.lines.length > 0);
 
@@ -1119,27 +1277,27 @@ export const CodePilotAssistant = () => {
                             __html: answerToHtml(round.answer || ""),
                         }}
                     />
-                    {round.example && (
-                        <Tips
-                            title="举个例子"
-                            content={round.example}
-                            bulb
+                    {round.pseudo && (
+                        <PseudoCard
+                            title={round.pseudoTitle}
+                            code={round.pseudo}
                         />
                     )}
 
-                    {round.sampleCode && (
-                        <>
-                            <div className="section-label">
-                                {round.codeTitle ||
-                                    "示例代码（片段，不是完整程序）"}
-                            </div>
-                            <div
-                                className="code-block"
-                                dangerouslySetInnerHTML={{
-                                    __html: highlightCode(round.sampleCode),
-                                }}
+                    {round.sampleCode ? (
+                        <SampleShowcase
+                            title={round.codeTitle}
+                            note={round.example}
+                            code={round.sampleCode}
+                        />
+                    ) : (
+                        round.example && (
+                            <Tips
+                                title="举个例子"
+                                content={round.example}
+                                bulb
                             />
-                        </>
+                        )
                     )}
                 </>
             );
@@ -1154,11 +1312,15 @@ export const CodePilotAssistant = () => {
         if (sections.length > 0) {
             return (
                 <>
-                    {round.explanation && (
+                    {/* 追问链路返回的是 answer，主链路返回的是 explanation，
+                        两者都要能显示，否则追问会只剩一个空壳 */}
+                    {(round.explanation || round.answer) && (
                         <div
                             style={{ lineHeight: 1.85, fontSize: 14.5 }}
                             dangerouslySetInnerHTML={{
-                                __html: answerToHtml(round.explanation),
+                                __html: answerToHtml(
+                                    round.explanation || round.answer || ""
+                                ),
                             }}
                         />
                     )}
@@ -1193,6 +1355,21 @@ export const CodePilotAssistant = () => {
                         </div>
                     ))}
 
+                    {round.pseudo && (
+                        <PseudoCard
+                            title={round.pseudoTitle}
+                            code={round.pseudo}
+                        />
+                    )}
+
+                    {round.sampleCode && (
+                        <SampleShowcase
+                            title={round.codeTitle}
+                            note={round.example}
+                            code={round.sampleCode}
+                        />
+                    )}
+
                     {round.aside && (
                         <Tips
                             title={
@@ -1223,11 +1400,13 @@ export const CodePilotAssistant = () => {
 
         return (
             <div>
-                {round.explanation && (
+                {(round.explanation || round.answer) && (
                     <div
                         style={{ lineHeight: 1.85, fontSize: 14.5 }}
                         dangerouslySetInnerHTML={{
-                            __html: answerToHtml(round.explanation),
+                            __html: answerToHtml(
+                                round.explanation || round.answer || ""
+                            ),
                         }}
                     />
                 )}
@@ -1248,6 +1427,21 @@ export const CodePilotAssistant = () => {
                             ))}
                         </div>
                     </>
+                )}
+
+                {round.pseudo && (
+                    <PseudoCard
+                        title={round.pseudoTitle}
+                        code={round.pseudo}
+                    />
+                )}
+
+                {round.sampleCode && (
+                    <SampleShowcase
+                        title={round.codeTitle}
+                        note={round.example}
+                        code={round.sampleCode}
+                    />
                 )}
 
                 {round.aside && (
@@ -1394,17 +1588,30 @@ export const CodePilotAssistant = () => {
                     )}
 
                     {round.finished && (
-                        <StarRating
-                            label={
-                                round.entry === "diag"
-                                    ? "这次诊断对你有帮助吗？"
-                                    : round.entry === "read"
-                                    ? "这个解释对你有帮助吗？"
-                                    : "这个回答对你有帮助吗？"
-                            }
-                            value={ratings[round.id] || 0}
-                            onRate={(value) => rate(round, value)}
-                        />
+                        <>
+                            <StarRating
+                                label={
+                                    round.entry === "diag"
+                                        ? "这次诊断对你有帮助吗？"
+                                        : round.entry === "read"
+                                        ? "这个解释对你有帮助吗？"
+                                        : "这个回答对你有帮助吗？"
+                                }
+                                value={ratings[round.id] || 0}
+                                onRate={(value) => rate(round, value)}
+                            />
+                            <CommentBox
+                                value={comments[round.id] || ""}
+                                done={!!commentDone[round.id]}
+                                onChange={(value) =>
+                                    setComments((prev) => ({
+                                        ...prev,
+                                        [round.id]: value,
+                                    }))
+                                }
+                                onSubmit={() => sendComment(round)}
+                            />
+                        </>
                     )}
                 </div>
             </div>
