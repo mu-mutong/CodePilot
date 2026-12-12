@@ -176,6 +176,7 @@ export const initializeSocket = (server: http.Server) => {
                                     from,
                                     id,
                                     data.code,
+                                    data.question,
                                     user,
                                     outputLang
                                 );
@@ -472,6 +473,7 @@ async function explainCode(
     from: string,
     responseId: string,
     code: string,
+    question: string,
     user: IUser,
     lang: Lang = "zh"
 ) {
@@ -543,7 +545,12 @@ async function explainCode(
     if (response) {
         response.data = {
             ...response.data,
+            /* 问的那句话要一起存：历史还原时卡头显示的是「你问的这行/问的是什么」 */
+            ...(typeof question === "string" && question.trim()
+                ? { question: question.trim() }
+                : {}),
             code: formattedCode,
+            lang,
             response: res.mask(),
             raw: mainPrompt.raw(res.raw || ""),
         };

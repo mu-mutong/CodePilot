@@ -631,7 +631,9 @@ const SampleShowcase = ({
     note?: string;
     code: string;
 }) => {
-    const name = (title || "").replace(/`/g, "").trim();
+    /* 标题可能被模型写成 "===" 这种符号，不是函数名就别显示，免得像乱码 */
+    const raw = (title || "").replace(/`/g, "").trim();
+    const name = /[A-Za-z_]/.test(raw) ? raw : "";
     const { t } = useLang();
 
     return (

@@ -91,7 +91,10 @@ export const codeBlockParser = (r: string) => {
         }
     });
 
-    return { rawCode: rawCode.trim(), codeTitle };
+    /* 模型偶尔把换行写成字面量 \n（渲染出来是 /n），一开头就带出来会顶掉第一行代码 */
+    const cleaned = rawCode.trim().replace(/^\/n+/, "").trim();
+
+    return { rawCode: cleaned, codeTitle };
 };
 
 /* 「伪代码」插件：学生直接要代码时，回答按课程约定降级成「思路 + 伪代码」。
