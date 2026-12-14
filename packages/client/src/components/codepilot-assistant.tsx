@@ -16,6 +16,7 @@ import {
 import { AuthContext, SocketContext } from "../context";
 import { Dictionary, Lang, useLang } from "../i18n";
 import { LangSwitch } from "./lang-switch";
+import { DisclaimerComponent } from "./utils/disclaimer";
 
 /* =========================================================================
  * CodePilot 主界面
@@ -1923,6 +1924,9 @@ export const CodePilotAssistant = () => {
 
     return (
         <>
+            {/* 首次进入先看使用须知，点过就不再出现 */}
+            <DisclaimerComponent />
+
             <nav className="navbar glass-panel animate-fade-in">
                 <div className="nav-brand">
                     <div className="nav-brand-icon">

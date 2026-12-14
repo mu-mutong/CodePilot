@@ -30,6 +30,7 @@ export interface Dictionary {
     comment: Record<string, string>;
     sample: Record<string, string>;
     pseudo: Record<string, string>;
+    disclaimer: Record<string, string>;
     inline: Record<string, string>;
     head: Record<string, string>;
     entries: Record<"ask" | "read" | "diag", EntryCopy>;
@@ -151,6 +152,15 @@ const zh: Dictionary = {
     },
     sample: {
         tag: "用法小样例",
+    },
+    disclaimer: {
+        title: "使用须知",
+        point1: "工具生成的回答有时会显得过于笃定，也可能有小错误，请以教材和课堂讲解为准。",
+        point2: "为持续改进系统，所有学生的使用数据都会被记录。",
+        point3: "只有明确同意参与研究的学生数据，才会用于研究分析。",
+        contact: "如有疑问或顾虑，请联系：",
+        email: "p2413231@mpu.edu.mo",
+        accept: "我已知晓",
     },
     pseudo: {
         tag: "思路 · 伪代码",
@@ -324,6 +334,15 @@ const en: Dictionary = {
     },
     sample: {
         tag: "Quick sample",
+    },
+    disclaimer: {
+        title: "Disclaimer",
+        point1: "The tool may at times generate responses with excessive confidence or be slightly incorrect.",
+        point2: "Usage data is being collected from all students to improve the system over time.",
+        point3: "Only data collected from students who have provided informed consent will be used for research purposes.",
+        contact: "If you have any questions or concerns, please contact",
+        email: "p2413231@mpu.edu.mo",
+        accept: "I understand",
     },
     pseudo: {
         tag: "Plan · pseudocode",

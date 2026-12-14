@@ -474,11 +474,24 @@
 }
 
 /* disclaimer-component.tsx */
+.disclaimer-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9998;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background-color: rgba(15, 18, 25, 0.45);
+    backdrop-filter: blur(2px);
+}
+
 .disclaimer-container {
     padding: 24px;
+    max-width: 620px;
+    width: 100%;
     border-radius: var(--border-radius-lg);
     background-color: var(--bg-secondary);
-    margin-top: 32px;
     border-left: 4px solid var(--accent-primary);
     box-shadow: var(--shadow-sm);
 }
@@ -498,6 +511,23 @@
 
 .disclaimer-message li {
     margin: 8px 0;
+}
+
+.disclaimer-contact {
+    margin: 16px 0 0 0;
+    font-size: 14px;
+    color: var(--text-secondary);
+    line-height: 1.7;
+}
+
+.disclaimer-contact a {
+    color: var(--accent-primary);
+    text-decoration: none;
+    border-bottom: 1px dashed var(--accent-primary);
+}
+
+.disclaimer-contact a:hover {
+    border-bottom-style: solid;
 }
 
 .disclaimer-button {
