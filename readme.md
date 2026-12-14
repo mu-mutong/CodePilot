@@ -379,3 +379,11 @@ curl -X POST http://localhost:30001/api/auth/signup \
 - 只支持 npm 安装。原来的 `yarn.lock` 语法损坏（yarn 解析到第 10079 行直接报 `Invalid value type`），已从仓库移除，`lerna.json` 也改成 `npmClient: "npm"`；用 yarn 会绕过 `package-lock.json` 重新解析一套版本，不保证能复现。
 - `utils/env.ts` 把 `OPENAI_ORG_ID` 作为必填项检查，但 DeepSeek 接口并不需要它；模板里留空即可，不要删除这一行。
 - 前端只做了本地开发配置，生产构建与部署（CSP、缓存、反向代理）尚未配置。
+
+---
+
+## 12. 参考与致谢
+
+本项目的界面原型、数据结构与部分早期实现参考了 Majeed Kazemi 的开源项目 [code-aid](https://github.com/MajeedKazemi/code-aid.git)，在此致谢。参考之后代码被大幅重写：提问流程、提示词与标记协议、中英双语界面、回答排版、历史还原都是在本仓库重新做的。
+
+本仓库的贡献者只有仓库所有者（`mu-mutong`）一人；上游作者是参考来源，**不列为本项目贡献者**。

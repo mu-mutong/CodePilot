@@ -379,3 +379,11 @@ The hook takes effect as soon as the repository is cloned, with no extra setup. 
 - Only npm installation is supported. The original `yarn.lock` was syntactically broken (yarn failed at line 10079 with `Invalid value type`) and has been removed from the repository, and `lerna.json` now sets `npmClient: "npm"`; yarn would bypass `package-lock.json` and resolve a fresh set of versions, so reproducibility is not guaranteed.
 - `utils/env.ts` treats `OPENAI_ORG_ID` as required even though the DeepSeek API does not need it; leave it empty in the template and do not delete the line.
 - The front end only has a local development setup; the production build and deployment (CSP, caching, reverse proxy) are not configured yet.
+
+---
+
+## 12. Credits
+
+The UI prototype, data model, and parts of the early implementation were informed by Majeed Kazemi's open-source project [code-aid](https://github.com/MajeedKazemi/code-aid.git). Many thanks to the author. The code has since been largely rewritten: the question flow, prompts and marker protocol, bilingual UI, answer layout, and history restore were all redone in this repository.
+
+The only contributor to this repository is its owner (`mu-mutong`). The upstream author is credited as a reference, and is **not** listed as a contributor here.
