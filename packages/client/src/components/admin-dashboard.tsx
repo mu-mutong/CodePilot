@@ -1,8 +1,9 @@
-import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import {
     apiGetAlerts,
     apiGetAverageRatingByType,
+    apiGetFrequentTopics,
     apiGetResponseCount,
     apiGetResponseTypeHistogram,
     apiGetStudentUsage,
@@ -13,10 +14,17 @@ import { useLang } from "../i18n";
 import { downloadText } from "./codepilot/export";
 import {
     buildDashboardCsv,
+    defaultTopicRange,
+    detectTopicPreset,
+    isValidTopicRange,
     summarizeTypes,
+    topicBarWidth,
+    topicPresetRange,
     type AlertRow,
     type EntryBucket,
+    type KnowledgeTopic,
     type RatingAverage,
+    type TopicPreset,
     type TypeCount,
     type UsageRow,
 } from "./dashboard-utils";
@@ -43,6 +51,22 @@ const TEXT = {
         typesHint: "含错误诊断等全部入口",
         ratingsTitle: "评分汇总",
         ratingsHint: "各类型平均评分（1–5 分）",
+        topicsTitle: "高频提问知识点",
+        topicsHint: "AI 清洗学生提问后提炼，不展示原提问",
+        topicsPresetsLabel: "时间范围快捷选择",
+        presetWeek: "每周",
+        presetMonth: "每月",
+        fromLabel: "开始日期",
+        toLabel: "结束日期",
+        queryTopics: "统计",
+        refreshTopics: "重新提炼",
+        topicsLoading: "正在提炼该时间段的高频知识点…",
+        topicsEmpty: "该时间段暂无学生提问",
+        topicsFailed: "知识点提炼失败，请稍后重试",
+        topicsRangeInvalid: "请选择有效的起止日期（开始不能晚于结束）",
+        topicsRetry: "重试",
+        topicQuestions: "条相关提问",
+        topicsMeta: "基于 {total} 条学生提问（去重后 {unique} 条）提炼 · 更新于 {time}",
         alertsTitle: "敏感提问预警",
         alertsHint: "点击「已处理」后不再出现在待处理里",
         noAlerts: "目前没有待处理的预警",
@@ -80,6 +104,22 @@ const TEXT = {
         typesHint: "All entries, including error diagnosis",
         ratingsTitle: "Rating summary",
         ratingsHint: "Average rating per type (1–5)",
+        topicsTitle: "Frequent question topics",
+        topicsHint: "AI-distilled from cleaned student questions; raw questions are not shown",
+        topicsPresetsLabel: "Quick date range",
+        presetWeek: "Weekly",
+        presetMonth: "Monthly",
+        fromLabel: "Start date",
+        toLabel: "End date",
+        queryTopics: "Apply",
+        refreshTopics: "Re-distill",
+        topicsLoading: "Distilling knowledge points for this period…",
+        topicsEmpty: "No student questions in this period",
+        topicsFailed: "Could not distill knowledge points, please try again",
+        topicsRangeInvalid: "Pick a valid date range (start cannot be after end)",
+        topicsRetry: "Retry",
+        topicQuestions: "related questions",
+        topicsMeta: "Distilled from {total} student questions ({unique} after dedupe) · updated {time}",
         alertsTitle: "Sensitive-question alerts",
         alertsHint: "Marking as handled removes it from the pending list",
         noAlerts: "No pending alerts",
@@ -113,6 +153,25 @@ export const AdminDashboard = () => {
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const [busyAlert, setBusyAlert] = useState("");
+
+    // 高频提问知识点：默认每周，可切每月或自选起止日期
+    const [topicRange, setTopicRange] = useState(() => defaultTopicRange());
+    const [activePreset, setActivePreset] = useState<TopicPreset>("week");
+    const [topicRequest, setTopicRequest] = useState(() => ({
+        ...defaultTopicRange(),
+        force: false,
+        seq: 0,
+    }));
+    const [topics, setTopics] = useState<KnowledgeTopic[]>([]);
+    const [topicsMeta, setTopicsMeta] = useState({
+        totalQuestions: 0,
+        uniqueQuestions: 0,
+        generatedAt: "",
+    });
+    const [topicsLoading, setTopicsLoading] = useState(true);
+    const [topicsError, setTopicsError] = useState("");
+    const topicSeq = useRef(0);
+    const topicLoadSeq = useRef(0);
 
     const load = useCallback(async () => {
         const token = context?.token;
@@ -172,6 +231,112 @@ export const AdminDashboard = () => {
     useEffect(() => {
         load();
     }, [load]);
+
+    const loadTopics = useCallback(
+        async (from: string, to: string, force: boolean) => {
+            const token = context?.token;
+            if (!token) return;
+            const requestId = ++topicLoadSeq.current;
+            const messages = TEXT[lang] || TEXT.zh;
+            setTopicsLoading(true);
+            setTopicsError("");
+            try {
+                const res = await apiGetFrequentTopics(token, {
+                    from,
+                    to,
+                    lang,
+                    refresh: force,
+                });
+                const data = await res.json().catch(() => ({}));
+                if (requestId !== topicLoadSeq.current) return;
+                if (!res.ok || !data?.success) {
+                    const code =
+                        typeof data?.message === "string" ? data.message : "";
+                    if (
+                        code === "INVALID_DATE" ||
+                        code === "INVALID_RANGE" ||
+                        code === "RANGE_TOO_LARGE"
+                    ) {
+                        setTopics([]);
+                        setTopicsError(messages.topicsRangeInvalid);
+                        return;
+                    }
+                    throw new Error(code || "topics failed");
+                }
+                setTopics(Array.isArray(data.topics) ? data.topics : []);
+                setTopicsMeta({
+                    totalQuestions: Number(data.totalQuestions) || 0,
+                    uniqueQuestions: Number(data.uniqueQuestions) || 0,
+                    generatedAt:
+                        typeof data.generatedAt === "string"
+                            ? data.generatedAt
+                            : "",
+                });
+            } catch (err) {
+                if (requestId !== topicLoadSeq.current) return;
+                setTopics([]);
+                setTopicsError(messages.topicsFailed);
+            } finally {
+                if (requestId === topicLoadSeq.current) {
+                    setTopicsLoading(false);
+                }
+            }
+        },
+        [context?.token, lang]
+    );
+
+    useEffect(() => {
+        loadTopics(topicRequest.from, topicRequest.to, topicRequest.force);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [loadTopics, topicRequest]);
+
+    const requestTopics = useCallback(
+        (range: { from: string; to: string }, force = false) => {
+            topicSeq.current += 1;
+            setTopicRequest({
+                from: range.from,
+                to: range.to,
+                force,
+                seq: topicSeq.current,
+            });
+        },
+        []
+    );
+
+    const applyTopicPreset = (preset: "week" | "month") => {
+        const range = topicPresetRange(preset);
+        setActivePreset(preset);
+        setTopicRange(range);
+        requestTopics(range, false);
+    };
+
+    const submitTopicRange = () => {
+        if (!isValidTopicRange(topicRange)) {
+            setTopicsError(text.topicsRangeInvalid);
+            return;
+        }
+        setActivePreset(detectTopicPreset(topicRange));
+        requestTopics(topicRange, false);
+    };
+
+    const refreshTopics = () => {
+        if (!isValidTopicRange(topicRange)) {
+            setTopicsError(text.topicsRangeInvalid);
+            return;
+        }
+        requestTopics(topicRange, true);
+    };
+
+    // 重试时回到上一次生效的区间，并让日期输入框与结果保持一致
+    const retryTopics = () => {
+        const applied = {
+            from: topicRequest.from,
+            to: topicRequest.to,
+        };
+        setTopicRange(applied);
+        setActivePreset(detectTopicPreset(applied));
+        requestTopics(applied, true);
+    };
 
     const typeSummary = useMemo(
         () => summarizeTypes(typeHistogram),
@@ -244,6 +409,21 @@ export const AdminDashboard = () => {
 
     const bucketKeys: EntryBucket[] = ["ask", "read", "diag", "other"];
     const maxTypeCount = Math.max(1, typeSummary.total);
+
+    const maxTopicCount = topics.reduce(
+        (max, topic) => Math.max(max, Number(topic.count) || 0),
+        0
+    );
+    const topicUpdatedAt = topicsMeta.generatedAt
+        ? new Date(topicsMeta.generatedAt).toLocaleTimeString(
+              lang === "en" ? "en-US" : "zh-CN",
+              { hour: "2-digit", minute: "2-digit" }
+          )
+        : "";
+    const topicMetaText = text.topicsMeta
+        .replace("{total}", String(topicsMeta.totalQuestions))
+        .replace("{unique}", String(topicsMeta.uniqueQuestions))
+        .replace("{time}", topicUpdatedAt);
 
     return (
         <div className="dash-root">
@@ -420,6 +600,163 @@ export const AdminDashboard = () => {
                                         );
                                     })}
                                 </div>
+                            )}
+                        </section>
+
+                        <section className="dash-card dash-topics">
+                            <div className="dash-card-head">
+                                <h2>{text.topicsTitle}</h2>
+                                <span>{text.topicsHint}</span>
+                            </div>
+                            <div className="dash-topics-controls">
+                                <div
+                                    className="dash-topics-presets"
+                                    role="group"
+                                    aria-label={text.topicsPresetsLabel}
+                                >
+                                    <button
+                                        type="button"
+                                        className={
+                                            "btn-chip dash-preset" +
+                                            (activePreset === "week"
+                                                ? " is-active"
+                                                : "")
+                                        }
+                                        aria-pressed={activePreset === "week"}
+                                        onClick={() => applyTopicPreset("week")}
+                                    >
+                                        {text.presetWeek}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={
+                                            "btn-chip dash-preset" +
+                                            (activePreset === "month"
+                                                ? " is-active"
+                                                : "")
+                                        }
+                                        aria-pressed={activePreset === "month"}
+                                        onClick={() => applyTopicPreset("month")}
+                                    >
+                                        {text.presetMonth}
+                                    </button>
+                                </div>
+                                <label className="dash-date-field">
+                                    <span>{text.fromLabel}</span>
+                                    <input
+                                        type="date"
+                                        aria-label={text.fromLabel}
+                                        value={topicRange.from}
+                                        max={topicRange.to || undefined}
+                                        onChange={(e) => {
+                                            setActivePreset("custom");
+                                            const value = e.target.value;
+                                            setTopicRange((prev) => ({
+                                                ...prev,
+                                                from: value,
+                                            }));
+                                        }}
+                                    />
+                                </label>
+                                <label className="dash-date-field">
+                                    <span>{text.toLabel}</span>
+                                    <input
+                                        type="date"
+                                        aria-label={text.toLabel}
+                                        value={topicRange.to}
+                                        min={topicRange.from || undefined}
+                                        onChange={(e) => {
+                                            setActivePreset("custom");
+                                            const value = e.target.value;
+                                            setTopicRange((prev) => ({
+                                                ...prev,
+                                                to: value,
+                                            }));
+                                        }}
+                                    />
+                                </label>
+                                <button
+                                    type="button"
+                                    className="btn-chip dash-topics-apply"
+                                    onClick={submitTopicRange}
+                                    disabled={topicsLoading}
+                                >
+                                    {text.queryTopics}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn-chip"
+                                    onClick={refreshTopics}
+                                    disabled={topicsLoading}
+                                >
+                                    {text.refreshTopics}
+                                </button>
+                            </div>
+                            {topicsLoading ? (
+                                <div className="dash-empty">
+                                    {text.topicsLoading}
+                                </div>
+                            ) : topicsError ? (
+                                <div
+                                    className="dash-empty dash-topics-error"
+                                    role="alert"
+                                >
+                                    <span>{topicsError}</span>
+                                    <button
+                                        type="button"
+                                        className="btn-chip"
+                                        onClick={retryTopics}
+                                    >
+                                        {text.topicsRetry}
+                                    </button>
+                                </div>
+                            ) : topics.length === 0 ? (
+                                <div className="dash-empty">
+                                    {text.topicsEmpty}
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="dash-topic-list">
+                                        {topics.map((topic, index) => (
+                                            <div
+                                                className="dash-topic"
+                                                key={`${topic.name}-${index}`}
+                                            >
+                                                <div className="dash-topic-top">
+                                                    <span className="dash-topic-rank">
+                                                        {index + 1}
+                                                    </span>
+                                                    <strong className="dash-topic-name">
+                                                        {topic.name}
+                                                    </strong>
+                                                    <span className="dash-topic-count">
+                                                        {Number(topic.count) || 0}{" "}
+                                                        {text.topicQuestions}
+                                                    </span>
+                                                </div>
+                                                {topic.summary && (
+                                                    <p className="dash-topic-summary">
+                                                        {topic.summary}
+                                                    </p>
+                                                )}
+                                                <span className="dash-bar-track">
+                                                    <span
+                                                        className="dash-bar-fill is-topic"
+                                                        style={{
+                                                            width: topicBarWidth(
+                                                                Number(topic.count) || 0,
+                                                                maxTopicCount
+                                                            ),
+                                                        }}
+                                                    />
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <div className="dash-topics-meta">
+                                        {topicMetaText}
+                                    </div>
+                                </>
                             )}
                         </section>
 

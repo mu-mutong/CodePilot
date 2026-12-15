@@ -4,6 +4,8 @@ import mongoose from "mongoose";
 import { AlertModel } from "../models/alert";
 import { ResponseModel } from "../models/response";
 import { IUser, UserModel } from "../models/user";
+import { getFrequentTopics } from "../services/frequent-topics";
+import { normalizeDateRange } from "../utils/frequent-topics";
 import { requireAdmin, verifyUser } from "../utils/strategy";
 
 export const adminRouter = express.Router();
@@ -1059,6 +1061,52 @@ adminRouter.get(
         }
     }
 );
+
+/* 看板「高频提问知识点」：按起止日期取区间内的学生提问，清洗去重后交给 DeepSeek 提炼知识点，
+   不返回学生原提问。默认最近 7 天；结果按 区间+语言 缓存 10 分钟，refresh=1 强制重算。 */
+adminRouter.get("/frequent-topics", async (req, res, next) => {
+    const user = req.user as IUser;
+
+    if (user.role !== "admin") {
+        res.status(403).json({
+            message: "unauthorized access to /admin/frequent-topics",
+            success: false,
+        });
+        return;
+    }
+
+    const rangeResult = normalizeDateRange({
+        from: req.query.from,
+        to: req.query.to,
+    });
+
+    if (!rangeResult.ok) {
+        res.status(400).json({
+            success: false,
+            message: rangeResult.error,
+        });
+        return;
+    }
+
+    const lang = req.query.lang === "en" ? "en" : "zh";
+    const refresh =
+        req.query.refresh === "1" || req.query.refresh === "true";
+
+    try {
+        const payload = await getFrequentTopics({
+            range: rangeResult.range,
+            lang,
+            refresh,
+        });
+        res.json({ success: true, ...payload });
+    } catch (error: any) {
+        console.error("frequent topics failed:", error?.message || error);
+        res.status(502).json({
+            success: false,
+            message: "frequent topics generation failed",
+        });
+    }
+});
 
 /* 敏感提问提醒：学生提到心理困扰、校园关系、伦理等话题时，
    教师端在这里按时间倒序看到记录，并可以标记为已处理。 */

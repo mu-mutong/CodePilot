@@ -26,7 +26,7 @@
 - 代码卡片、伪代码卡片、提问时的代码都支持一键**复制**；代码理解 / 错误诊断里的「用法小样例」可以直接**填入编辑器**
 - 代码编辑使用按需加载的轻量 **CodeMirror**（C 语法高亮、行号、括号匹配），首屏不加载编辑器包
 - 历史记录支持**关键词搜索**（问题、回答、代码、逐行说明都能命中）、**加载更早的记录**（游标分页）、每轮**导出 Markdown**、每轮**删除**（连同该轮追问）
-- 管理员登录后右上角进入**教学看板**（`/dashboard`）：活跃用户、回答类型分布、评分汇总、敏感提问预警处理与 CSV 导出
+- 管理员登录后右上角进入**教学看板**（`/dashboard`）：活跃用户、回答类型分布、评分汇总、**高频提问知识点**（默认最近 7 天，可切每月或自选起止日期；AI 清洗学生提问后提炼知识点，通常 3 个左右、随数据浮动，不展示原提问）、敏感提问预警处理与 CSV 导出
 - 键盘可达（Enter / 空格可展开轮次、切换入口、填写推荐追问，星级评分是按钮）并做了移动端响应式适配
 
 ### 界面语言（中文 / English）
@@ -108,6 +108,7 @@ Socket.IO handler（Express）
 | 后端 | Express + Socket.IO + TypeScript |
 | 数据库 | MongoDB（Mongoose） |
 | 大模型 | OpenAI Node SDK，`baseURL` 指向 DeepSeek，模型 `deepseek-chat` |
+| 数据看板 | 管理员 `/dashboard`：活跃用户、类型分布、评分汇总、高频提问知识点（DeepSeek 清洗提炼，10 分钟缓存）、预警处理、CSV 导出 |
 | 代码格式化 | clang-format（不可用时自动降级） |
 | 代码编辑器 | CodeMirror 6（按需加载，C 语法高亮 / 行号） |
 | 测试 | Node 内置 `node:test` + ts-node（不依赖额外测试框架） |
@@ -120,15 +121,20 @@ CodePilot/
 │   ├── client/
 │   │   └── src/
 │   │       ├── components/codepilot-assistant.tsx   # 三入口主界面
+│   │       ├── components/admin-dashboard.tsx       # 教学看板（含高频提问知识点）
+│   │       ├── components/dashboard-utils.ts        # 看板纯数据整理、CSV 与日期范围工具
 │   │       ├── components/lang-switch.tsx           # 中英文切换
 │   │       ├── i18n/{dictionary.ts,index.tsx}       # 双语字典与语言 Context
 │   │       ├── routes/login-page.tsx                # 登录 / 注册
+│   │       ├── routes/dashboard-page.tsx            # /dashboard 页面（仅管理员）
 │   │       ├── styles/codepilot.css                 # 界面样式
 │   │       └── api/api.ts                           # REST + socket 封装
 │   └── server/
 │       ├── server.ts                                # 入口、路由挂载、进程级兜底
 │       ├── sockets/socket-handler.ts                # 各生成流程 + 流式回传
 │       ├── sockets/question-guard.ts                # 提问分类：课程内 / 跑题 / 敏感 + 留痕
+│       ├── services/frequent-topics.ts              # 高频提问清洗、DeepSeek 提炼与缓存
+│       ├── utils/frequent-topics.ts                 # 日期范围、提问清洗与结果解析（纯函数）
 │       ├── codex-prompts/                           # 提示词与解析器
 │       │   ├── ask-question-prompt.ts
 │       │   ├── explain-code-prompt.ts
@@ -379,6 +385,14 @@ curl -X POST http://localhost:30001/api/auth/signup \
 - 教师端：`GET /api/admin/alerts?handled=false`（返回列表 + 待处理/高风险计数）、`POST /api/admin/alerts/:id/handle`；这些也可以在管理员看板 `/dashboard` 里直接查看和标记处理
 - 同一个学生 10 分钟内重复问同一句，只记一条；分类服务不可用时退回关键词判断，**不确定就按正常提问处理**，不误报
 
+**教学看板的高频提问知识点**：`GET /api/admin/frequent-topics?from=YYYY-MM-DD&to=YYYY-MM-DD&lang=zh|en&refresh=1`（仅管理员）：
+
+- `from` / `to` 为闭区间，按本地日期覆盖当天 00:00–23:59；缺省为最近 7 天，前端默认「每周」预设，也可切「每月」（最近 30 天）或自选起止日期（最长 366 天）
+- 服务端只取区间内的 `data.question` 与卡内追问 `followUps[].question`，清洗（去控制字符、去代码块、压缩空白、截断 120 字）、忽略无意义输入并按小写去重计数，最多送 120 条不同提问、500 条记录给模型
+- 交给 DeepSeek 清洗提炼成知识点：只保留 C 语言学习相关卡点，忽略跑题/测试性/单纯索要完整源码的请求；输出 `{ topics: [{ name, summary, count }] }`，数量随数据浮动（一般 3 个左右，最多 6 个），**不返回学生原提问或任何个人信息**
+- 结果按「区间 + 语言」缓存 10 分钟，`refresh=1` 强制重新提炼；区间内没有提问时直接返回空列表，不调用模型；模型调用失败时返回 502，前端可点「重试」回到上一次有效区间
+- 看板只展示知识点名称、一句常见卡点说明、估算的相关提问数与占比条，并注明「基于 N 条学生提问（去重后 M 条）提炼」与更新时间
+
 ---
 
 ## 10. 安全约定（重要）
@@ -406,15 +420,7 @@ curl -X POST http://localhost:30001/api/auth/signup \
 
 ---
 
-## 12. 参考与致谢
-
-本项目的界面原型、数据结构与部分早期实现参考了 Majeed Kazemi 的开源项目 [code-aid](https://github.com/MajeedKazemi/code-aid.git)，在此致谢。参考之后代码被大幅重写：提问流程、提示词与标记协议、中英双语界面、回答排版、历史还原都是在本仓库重新做的。
-
-本仓库的贡献者只有仓库所有者（`mu-mutong`）一人；上游作者是参考来源，**不列为本项目贡献者**。
-
----
-
-## 13. 测试与 CI
+## 12. 测试与 CI
 
 ### 本地测试
 
@@ -423,10 +429,18 @@ npm test               # 依次运行服务端与客户端单元测试
 npm run check:secrets  # 扫描 git 跟踪文件里的疑似密钥
 ```
 
-- 服务端测试在 `packages/server/tests`：回答标记解析器兜底（`parsers.test.ts`）、内存限流（`rate-limit.test.ts`）、响应归属与类型白名单（`ownership.test.ts`）。
-- 客户端测试在 `packages/client/tests`：回答文本转义与渲染（`text.test.ts`）、历史记录还原（`history.test.ts`）、Markdown 导出与搜索/归并（`export.test.ts`）、看板数据整理与 CSV（`dashboard-utils.test.ts`）。
+- 服务端测试在 `packages/server/tests`：回答标记解析器兜底（`parsers.test.ts`）、内存限流（`rate-limit.test.ts`）、响应归属与类型白名单（`ownership.test.ts`）、高频提问的日期范围/清洗去重/提示词与结果解析（`frequent-topics.test.ts`）。
+- 客户端测试在 `packages/client/tests`：回答文本转义与渲染（`text.test.ts`）、历史记录还原（`history.test.ts`）、Markdown 导出与搜索/归并（`export.test.ts`）、看板数据整理、CSV 与高频提问时间范围（`dashboard-utils.test.ts`）。
 - 测试用 Node 内置的 `node:test`，通过 ts-node 直接转译 TypeScript，不需要额外测试框架；测试不连接 MongoDB，也不调用模型接口。
 
 ### 持续集成
 
 `.github/workflows/ci.yml` 在 push 到 `main` 与 Pull Request 时运行三个任务：密钥扫描、服务端（`tsc --noEmit` + `npm test --workspace server`）、客户端（`tsc --noEmit` + `npm test --workspace client` + `npm run build --workspace client`）。
+
+---
+
+## 13. 参考与致谢
+
+本项目的界面原型、数据结构与部分早期实现参考了 Majeed Kazemi 的开源项目 [code-aid](https://github.com/MajeedKazemi/code-aid.git)，在此致谢。参考之后代码被大幅重写：提问流程、提示词与标记协议、中英双语界面、回答排版、历史还原都是在本仓库重新做的。
+
+本仓库的贡献者只有仓库所有者（`mu-mutong`）一人；上游作者是参考来源，**不列为本项目贡献者**。

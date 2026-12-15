@@ -34,6 +34,68 @@ export interface AlertRow {
 }
 
 /** 把后端的回答类型归到三个入口（错误诊断也在这里一起统计） */
+export interface KnowledgeTopic {
+    name: string;
+    summary?: string;
+    count: number;
+}
+
+export type TopicPreset = "week" | "month" | "custom";
+
+const pad2 = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+
+/** 转成 <input type="date"> 需要的本地日期字符串（不能用 toISOString，避免时区偏移） */
+export const formatDateInput = (date: Date): string =>
+    `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+
+/** 快捷时间范围：每周 = 最近 7 天，每月 = 最近 30 天（均含今天） */
+export const topicPresetRange = (
+    preset: "week" | "month",
+    now: Date = new Date()
+): { from: string; to: string } => {
+    const days = preset === "month" ? 30 : 7;
+    const start = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() - (days - 1)
+    );
+    return { from: formatDateInput(start), to: formatDateInput(now) };
+};
+
+/** 看板默认时间跨度：每周（最近 7 天） */
+export const defaultTopicRange = (
+    now: Date = new Date()
+): { from: string; to: string } => topicPresetRange("week", now);
+
+/** 判断某个起止日期是否正好等于快捷预设，用于高亮对应按钮 */
+export const detectTopicPreset = (
+    range: { from: string; to: string },
+    now: Date = new Date()
+): TopicPreset => {
+    const week = topicPresetRange("week", now);
+    if (range.from === week.from && range.to === week.to) return "week";
+    const month = topicPresetRange("month", now);
+    if (range.from === month.from && range.to === month.to) return "month";
+    return "custom";
+};
+
+export const isValidTopicRange = (range: {
+    from: string;
+    to: string;
+}): boolean => {
+    const re = /^\d{4}-\d{2}-\d{2}$/;
+    if (!re.test(range.from) || !re.test(range.to)) return false;
+    return range.from <= range.to;
+};
+
+/** 知识点条形宽度：非零至少给一点宽度，便于一眼看出占比 */
+export const topicBarWidth = (count: number, max: number): string => {
+    const value = Number(count) || 0;
+    const top = Number(max) || 0;
+    if (value <= 0 || top <= 0) return "0%";
+    return `${Math.max(6, Math.min(100, Math.round((value / top) * 100)))}%`;
+};
+
 export const bucketOfType = (type: string): EntryBucket => {
     const base = String(type || "").replace(/-v\d+$/, "");
     if (

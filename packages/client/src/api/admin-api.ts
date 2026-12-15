@@ -245,6 +245,31 @@ export const apiGetAlerts = (
         },
     });
 
+export const apiGetFrequentTopics = (
+    token: string | null | undefined,
+    params: {
+        from: string;
+        to: string;
+        lang?: string;
+        refresh?: boolean;
+    }
+) => {
+    const query = new URLSearchParams({
+        from: params.from,
+        to: params.to,
+        lang: params.lang === "en" ? "en" : "zh",
+    });
+    if (params.refresh) query.set("refresh", "1");
+    return fetch(env.API_URL + `/api/admin/frequent-topics?${query.toString()}`, {
+        method: "GET",
+        credentials: "include",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+        },
+    });
+};
+
 export const apiHandleAlert = (
     token: string | null | undefined,
     id: string,

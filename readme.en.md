@@ -26,7 +26,7 @@ All three entries support **in-card follow-ups**: a follow-up is grouped with it
 - Code cards, pseudocode cards and the "code asked about" card have a one-click **Copy** button; the quick sample in Code Reading / Error Diagnosis can be sent straight to the editor
 - The code editor is a lazy-loaded, lightweight **CodeMirror 6** (C highlighting, line numbers, bracket matching); it is not part of the initial bundle
 - History supports **keyword search** (questions, answers, code and line notes), **loading older records** (cursor pagination), per-round **Markdown export** and per-round **delete** (together with its follow-ups)
-- Admins get a **teaching dashboard** (`/dashboard`): active users, answer-type distribution, rating summary, sensitive-question alerts handling and CSV export
+- Admins get a **teaching dashboard** (`/dashboard`): active users, answer-type distribution, rating summary, **frequent question topics** (defaults to the last 7 days; switch to monthly or pick custom start/end dates — AI cleans student questions and distils a few knowledge points, usually around 3 and floating with the data, never showing raw questions), sensitive-question alerts handling and CSV export
 - Keyboard accessible (Enter / Space toggles rounds, entries and suggested follow-ups; star ratings are buttons) and responsive on mobile
 
 ### Interface language (Chinese / English)
@@ -108,6 +108,7 @@ Two notes:
 | Back end | Express + Socket.IO + TypeScript |
 | Database | MongoDB (Mongoose) |
 | Model | OpenAI Node SDK with `baseURL` pointed at DeepSeek, model `deepseek-chat` |
+| Dashboard | Admin `/dashboard`: active users, answer types, rating summary, frequent question topics (DeepSeek-distilled, 10-minute cache), alert handling, CSV export |
 | Code formatting | clang-format (degrades gracefully when missing) |
 | Code editor | CodeMirror 6 (lazy-loaded, C highlighting / line numbers) |
 | Tests | Node's built-in `node:test` + ts-node (no extra test framework) |
@@ -120,15 +121,20 @@ CodePilot/
 │   ├── client/
 │   │   └── src/
 │   │       ├── components/codepilot-assistant.tsx   # the three-entry main view
+│   │       ├── components/admin-dashboard.tsx       # teaching dashboard incl. frequent question topics
+│   │       ├── components/dashboard-utils.ts        # dashboard pure helpers, CSV and date-range utils
 │   │       ├── components/lang-switch.tsx           # Chinese / English switch
 │   │       ├── i18n/{dictionary.ts,index.tsx}       # bilingual dictionary + language context
 │   │       ├── routes/login-page.tsx                # login / sign-up
+│   │       ├── routes/dashboard-page.tsx            # /dashboard page (admins only)
 │   │       ├── styles/codepilot.css                 # interface styles
 │   │       └── api/api.ts                           # REST + socket wrappers
 │   └── server/
 │       ├── server.ts                                # entry point, route mounting, process guards
 │       ├── sockets/socket-handler.ts                # generation flows + streaming responses
 │       ├── sockets/question-guard.ts                # question classification + alert records
+│       ├── services/frequent-topics.ts              # frequent-topic cleaning, DeepSeek distillation, cache
+│       ├── utils/frequent-topics.ts                 # date range, question cleaning, result parsing (pure)
 │       ├── codex-prompts/                           # prompts and parsers
 │       │   ├── ask-question-prompt.ts
 │       │   ├── explain-code-prompt.ts
@@ -379,6 +385,14 @@ Sensitive questions go into a separate `alerts` collection; ordinary off-topic q
 - Teacher side: `GET /api/admin/alerts?handled=false` (list + pending/high-risk counts), `POST /api/admin/alerts/:id/handle`; both are also available in the admin dashboard at `/dashboard`
 - The same student asking the same sentence within 10 minutes produces only one record; when the classifier is unavailable the system falls back to keywords, and **anything uncertain is treated as a normal question** so nothing is ever falsely flagged
 
+**Dashboard frequent question topics**: `GET /api/admin/frequent-topics?from=YYYY-MM-DD&to=YYYY-MM-DD&lang=zh|en&refresh=1` (admins only):
+
+- `from` / `to` form a closed local-date range covering 00:00–23:59 of each day; omitting both defaults to the last 7 days. The UI defaults to the **Weekly** preset, with **Monthly** (last 30 days) and custom start/end dates (up to 366 days)
+- The server only reads `data.question` and in-card follow-up `followUps[].question` inside the range, cleans them (control characters, code blocks, whitespace, 120-character cap), drops meaningless input and dedupes case-insensitively; at most 120 distinct questions / 500 records go to the model
+- DeepSeek distils the questions into knowledge points: keep only C-learning stumbling blocks, ignore off-topic, test-like or pure full-code requests; reply `{ topics: [{ name, summary, count }] }`, with the number of points floating with the data (usually around 3, at most 6), and **never return raw student questions or personal information**
+- Results are cached for 10 minutes per range + language; `refresh=1` forces regeneration. An empty range returns an empty list without calling the model; a model failure returns 502 and the UI offers Retry to return to the last valid range
+- The card shows only topic name, a one-line common-pitfall note, estimated question count and share bar, plus "Distilled from N student questions (M after dedupe)" and update time
+
 ---
 
 ## 10. Security conventions (important)
@@ -406,15 +420,7 @@ The hook takes effect as soon as the repository is cloned, with no extra setup. 
 
 ---
 
-## 12. Credits
-
-The UI prototype, data model, and parts of the early implementation were informed by Majeed Kazemi's open-source project [code-aid](https://github.com/MajeedKazemi/code-aid.git). Many thanks to the author. The code has since been largely rewritten: the question flow, prompts and marker protocol, bilingual UI, answer layout, and history restore were all redone in this repository.
-
-The only contributor to this repository is its owner (`mu-mutong`). The upstream author is credited as a reference, and is **not** listed as a contributor here.
-
----
-
-## 13. Tests and CI
+## 12. Tests and CI
 
 ### Local tests
 
@@ -423,10 +429,18 @@ npm test               # run the server and client unit tests
 npm run check:secrets  # scan git-tracked files for likely secrets
 ```
 
-- Server tests live in `packages/server/tests`: parser fallbacks (`parsers.test.ts`), in-memory rate limiting (`rate-limit.test.ts`), response ownership and type whitelist (`ownership.test.ts`).
-- Client tests live in `packages/client/tests`: answer text escaping/rendering (`text.test.ts`), history restoration (`history.test.ts`), Markdown export and search/merge (`export.test.ts`), and dashboard helpers / CSV (`dashboard-utils.test.ts`).
+- Server tests live in `packages/server/tests`: parser fallbacks (`parsers.test.ts`), in-memory rate limiting (`rate-limit.test.ts`), response ownership and type whitelist (`ownership.test.ts`), and frequent-topic date ranges / cleaning / prompt and result parsing (`frequent-topics.test.ts`).
+- Client tests live in `packages/client/tests`: answer text escaping/rendering (`text.test.ts`), history restoration (`history.test.ts`), Markdown export and search/merge (`export.test.ts`), and dashboard helpers, CSV and topic date ranges (`dashboard-utils.test.ts`).
 - Tests use Node's built-in `node:test` with ts-node for TypeScript; no extra test framework is needed, and the unit tests do not connect to MongoDB or call the model API.
 
 ### Continuous integration
 
 `.github/workflows/ci.yml` runs three jobs on pushes to `main` and on pull requests: secret scan, server (`tsc --noEmit` + `npm test --workspace server`), and client (`tsc --noEmit` + `npm test --workspace client` + `npm run build --workspace client`).
+
+---
+
+## 13. Credits
+
+The UI prototype, data model, and parts of the early implementation were informed by Majeed Kazemi's open-source project [code-aid](https://github.com/MajeedKazemi/code-aid.git). Many thanks to the author. The code has since been largely rewritten: the question flow, prompts and marker protocol, bilingual UI, answer layout, and history restore were all redone in this repository.
+
+The only contributor to this repository is its owner (`mu-mutong`). The upstream author is credited as a reference, and is **not** listed as a contributor here.

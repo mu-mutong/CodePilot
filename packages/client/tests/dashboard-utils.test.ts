@@ -6,6 +6,11 @@ import {
     summarizeTypes,
     toCsv,
     buildDashboardCsv,
+    defaultTopicRange,
+    topicPresetRange,
+    detectTopicPreset,
+    isValidTopicRange,
+    topicBarWidth,
 } from "../src/components/dashboard-utils";
 
 test("bucketOfType 把回答类型归到三个入口，版本后缀不影响结果", () => {
@@ -88,4 +93,33 @@ test("buildDashboardCsv 包含汇总、类型、评分、学生和预警各段",
     assert.ok(csv.includes('student,s1,小明,30,ask-question-v2:30'));
     assert.ok(csv.includes('" |  | 测试问题,带逗号 |  | pending"'));
     assert.ok(csv.includes("alert,心理,s1,high,"));
+});
+
+test("看板高频提问的时间范围默认每周，可切每月或自选", () => {
+    const now = new Date(2026, 2, 1, 9, 0, 0); // 2026-03-01，跨月边界
+    assert.deepEqual(defaultTopicRange(now), {
+        from: "2026-02-23",
+        to: "2026-03-01",
+    });
+    assert.deepEqual(topicPresetRange("month", now), {
+        from: "2026-01-31",
+        to: "2026-03-01",
+    });
+
+    assert.equal(detectTopicPreset(defaultTopicRange(now), now), "week");
+    assert.equal(detectTopicPreset(topicPresetRange("month", now), now), "month");
+    assert.equal(
+        detectTopicPreset({ from: "2026-08-01", to: "2026-08-03" }, now),
+        "custom"
+    );
+
+    assert.equal(isValidTopicRange({ from: "2026-09-01", to: "2026-09-30" }), true);
+    assert.equal(isValidTopicRange({ from: "2026-09-30", to: "2026-09-01" }), false);
+    assert.equal(isValidTopicRange({ from: "", to: "2026-09-01" }), false);
+    assert.equal(isValidTopicRange({ from: "2026-9-1", to: "2026-09-02" }), false);
+
+    assert.equal(topicBarWidth(0, 5), "0%");
+    assert.equal(topicBarWidth(5, 5), "100%");
+    assert.equal(topicBarWidth(1, 50), "6%");
+    assert.equal(topicBarWidth(2, 4), "50%");
 });
