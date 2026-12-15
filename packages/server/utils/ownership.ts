@@ -60,10 +60,14 @@ export const BASE_RESPONSE_TYPES = [
     "ask-question",
     "ask-question-from-code",
     "explain-code",
+    "help-fix-code",
     "write-code",
     "fix-code",
 ] as const;
 
+/* 历史记录的类型带版本后缀（如 ask-question-v2），白名单按去掉后缀后的基础类型判断 */
+export const stripTypeVersion = (type: string) => type.replace(/-v\d+$/, "");
+
 export const isValidBaseResponseType = (type: any) =>
     typeof type === "string" &&
-    (BASE_RESPONSE_TYPES as readonly string[]).includes(type);
+    (BASE_RESPONSE_TYPES as readonly string[]).includes(stripTypeVersion(type));

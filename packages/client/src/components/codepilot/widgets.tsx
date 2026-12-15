@@ -1,8 +1,32 @@
 import { useState } from "react";
 
 import { useLang } from "../../i18n";
+import { copyText } from "./clipboard";
 import { highlightCode } from "./code";
 import { inlineHtml } from "./text";
+
+/* 代码卡片通用小按钮：复制代码；点击不触发外层折叠等行为 */
+export const CopyButton = ({ text }: { text: string }) => {
+    const { t } = useLang();
+    const [copied, setCopied] = useState(false);
+
+    return (
+        <button
+            type="button"
+            className="code-action-btn"
+            title={t("sample.copyHint")}
+            onClick={async (event) => {
+                event.stopPropagation();
+                const ok = await copyText(text);
+                if (!ok) return;
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 1600);
+            }}
+        >
+            {copied ? t("sample.copied") : t("sample.copy")}
+        </button>
+    );
+};
 
 /* ------------------------------ 评分组件 ------------------------------ */
 
@@ -105,10 +129,12 @@ export const SampleShowcase = ({
     title,
     note,
     code,
+    onUse,
 }: {
     title?: string;
     note?: string;
     code: string;
+    onUse?: () => void;
 }) => {
     /* 标题可能被模型写成 "===" 这种符号，不是函数名就别显示，免得像乱码 */
     const raw = (title || "").replace(/`/g, "").trim();
@@ -120,6 +146,21 @@ export const SampleShowcase = ({
             <div className="sample-head">
                 <span className="sample-tag">{t("sample.tag")}</span>
                 {name && <span className="sample-name">{name}</span>}
+                <span className="code-actions">
+                    {onUse && (
+                        <button
+                            type="button"
+                            className="code-action-btn"
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                onUse();
+                            }}
+                        >
+                            {t("sample.use")}
+                        </button>
+                    )}
+                    <CopyButton text={code} />
+                </span>
             </div>
             {note && (
                 <div
@@ -154,6 +195,9 @@ export const PseudoCard = ({ title, code }: { title?: string; code: string }) =>
                 <span className="pseudo-tag">{t("pseudo.tag")}</span>
                 {name && <span className="pseudo-name">{name}</span>}
                 <span className="pseudo-hint">{t("pseudo.hint")}</span>
+                <span className="code-actions">
+                    <CopyButton text={code} />
+                </span>
             </div>
             <div className="pseudo-code">
                 {lines.map((line, index) => (
@@ -206,6 +250,7 @@ export const RoundCode = ({
                         s: lineCount === 1 ? "" : "s",
                     })}
                 </span>
+                <CopyButton text={text} />
                 <span className="round-code-toggle">
                     {open ? t("round.codeFold") : t("round.codeExpand")}
                 </span>

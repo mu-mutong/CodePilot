@@ -13,6 +13,13 @@ test("isValidBaseResponseType 只放行白名单内的类型", () => {
         assert.equal(isValidBaseResponseType(type), true, type);
     }
 
+    // 前端初始化的类型带版本号，白名单要认得出来
+    assert.equal(isValidBaseResponseType("ask-question-v2"), true);
+    assert.equal(isValidBaseResponseType("explain-code-v2"), true);
+    assert.equal(isValidBaseResponseType("help-fix-code-v2"), true);
+    assert.equal(isValidBaseResponseType("help-fix-code"), true);
+    assert.equal(isValidBaseResponseType("ask-question-v2-extra"), false);
+
     for (const type of CODEX_TYPES) {
         const isBase = (BASE_RESPONSE_TYPES as readonly string[]).includes(type);
         assert.equal(

@@ -464,6 +464,13 @@ export const CodePilotAssistant = () => {
                         );
                     if (Object.keys(patch).length > 0)
                         patchRound(entry, round.id, patch);
+                } else if (msg.type === "cancelled") {
+                    handlers.current.delete(round.id);
+                    patchRound(entry, round.id, {
+                        stream: false,
+                        finished: true,
+                        error: t("round.cancelled"),
+                    });
                 } else if (msg.type === "error") {
                     handlers.current.delete(round.id);
                     patchRound(entry, round.id, {
@@ -537,6 +544,92 @@ export const CodePilotAssistant = () => {
         }, 120);
     };
 
+    /** 建一条新记录并开始流式生成；重试和顶部提交共用 */
+    const launchRound = async (
+        entry: Entry,
+        question: string,
+        codeValue: string | undefined,
+        clearInput: boolean
+    ) => {
+        try {
+            const res = await apiInitResponse(context?.token, INIT_TYPE[entry]);
+            const data = await res.json();
+            if (!data.success) {
+                showToast(t("toast.initFailed"));
+                return;
+            }
+
+            const round: Round = {
+                id: data.id,
+                entry,
+                question,
+                code: entry === "ask" ? undefined : codeValue,
+                time: Date.now(),
+                stream: true,
+                finished: false,
+            };
+
+            addRound(entry, round);
+            if (clearInput) {
+                setInputs((prev) => ({ ...prev, [entry]: "" }));
+            }
+            startRound(
+                entry,
+                round,
+                SOCKET_TYPE[entry],
+                entry === "ask"
+                    ? { question }
+                    : { question, code: codeValue }
+            );
+            showToast(t("toast.submitted"));
+        } catch (error) {
+            showToast(t("toast.submitFailed"));
+        }
+    };
+
+    /** 失败/停止的一轮：删掉旧记录，用同样的提问和代码重新发起一轮 */
+    const retryRound = (entry: Entry, round: Round) => {
+        setRounds((prev) => ({
+            ...prev,
+            [entry]: prev[entry].filter((r) => r.id !== round.id),
+        }));
+        launchRound(
+            entry,
+            round.question,
+            round.entry === "ask" ? undefined : round.code || codes[entry],
+            false
+        );
+    };
+
+    /** 停止当前入口所有正在生成的回答 */
+    const stopRounds = (entry: Entry) => {
+        const live = socketRef.current || socket;
+        const streaming = rounds[entry].filter((r) => r.stream);
+        if (streaming.length === 0) return;
+
+        streaming.forEach((r) => {
+            handlers.current.delete(r.id);
+            live?.emit("codex-cancel", { componentId: r.id });
+            patchRound(entry, r.id, {
+                stream: false,
+                finished: true,
+                error: t("round.cancelled"),
+            });
+        });
+        showToast(t("round.cancelled"));
+    };
+
+    /** 把样例代码回填到当前入口的编辑器里，方便接着改 */
+    const applySample = (entry: Entry, sample: string) => {
+        if (!sample.trim()) return;
+        setCodes((prev) => ({ ...prev, [entry]: sample }));
+        setEditing((prev) => ({ ...prev, [entry]: false }));
+        showToast(t("sample.used"));
+        document
+            .getElementById(`view-${entry}`)
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+
     /* ------------------------------ 顶部提问 ------------------------------ */
 
     const submitTop = async (entry: Entry) => {
@@ -573,38 +666,12 @@ export const CodePilotAssistant = () => {
             return;
         }
 
-        try {
-            const res = await apiInitResponse(context?.token, INIT_TYPE[entry]);
-            const data = await res.json();
-            if (!data.success) {
-                showToast(t("toast.initFailed"));
-                return;
-            }
-
-            const round: Round = {
-                id: data.id,
-                entry,
-                question,
-                code: entry === "ask" ? undefined : codes[entry],
-                time: Date.now(),
-                stream: true,
-                finished: false,
-            };
-
-            addRound(entry, round);
-            setInputs((prev) => ({ ...prev, [entry]: "" }));
-            startRound(
-                entry,
-                round,
-                SOCKET_TYPE[entry],
-                entry === "ask"
-                    ? { question }
-                    : { question, code: codes[entry] }
-            );
-            showToast(t("toast.submitted"));
-        } catch (error) {
-            showToast(t("toast.submitFailed"));
-        }
+        await launchRound(
+            entry,
+            question,
+            entry === "ask" ? undefined : codes[entry],
+            true
+        );
     };
 
     /* ------------------------------ 卡内追问 ------------------------------ */
@@ -826,7 +893,18 @@ export const CodePilotAssistant = () => {
 
     const renderAnswer = (round: Round) => {
         if (round.error) {
-            return <div className="answer-loading">{round.error}</div>;
+            return (
+                <div className="answer-error">
+                    <div className="answer-loading">{round.error}</div>
+                    <button
+                        type="button"
+                        className="btn-chip answer-retry"
+                        onClick={() => retryRound(round.entry, round)}
+                    >
+                        {t("round.retry")}
+                    </button>
+                </div>
+            );
         }
 
         const hasContent =
@@ -1053,6 +1131,9 @@ export const CodePilotAssistant = () => {
                         title={round.codeTitle}
                         note={round.example}
                         code={round.sampleCode}
+                        onUse={() =>
+                            applySample(round.entry, round.sampleCode || "")
+                        }
                     />
                 )}
 
@@ -1650,7 +1731,16 @@ export const CodePilotAssistant = () => {
                                         <button
                                             className="btn btn-primary"
                                             style={
-                                                entry === "diag"
+                                                rounds[entry].some(
+                                                    (r) => r.stream
+                                                )
+                                                    ? {
+                                                          padding: "10px 28px",
+                                                          background:
+                                                              "linear-gradient(135deg, #8E8E93, #B8B8BD)",
+                                                          boxShadow: "none",
+                                                      }
+                                                    : entry === "diag"
                                                     ? {
                                                           padding: "10px 28px",
                                                           background:
@@ -1659,10 +1749,21 @@ export const CodePilotAssistant = () => {
                                                       }
                                                     : { padding: "10px 30px" }
                                             }
-                                            onClick={() => submitTop(entry)}
+                                            onClick={() =>
+                                                rounds[entry].some(
+                                                    (r) => r.stream
+                                                )
+                                                    ? stopRounds(entry)
+                                                    : submitTop(entry)
+                                            }
                                         >
-                                            {ENTRY_META[entry].button}
-                                            {entry === "ask" && (
+                                            {rounds[entry].some((r) => r.stream)
+                                                ? t("round.stop")
+                                                : ENTRY_META[entry].button}
+                                            {entry === "ask" &&
+                                                !rounds[entry].some(
+                                                    (r) => r.stream
+                                                ) && (
                                                 <svg
                                                     className="icon"
                                                     style={{

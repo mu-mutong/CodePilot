@@ -103,6 +103,9 @@ const zh: Dictionary = {
         codeLines: "共 {n} 行",
         codeExpand: "展开代码",
         codeFold: "收起代码",
+        stop: "停止生成",
+        cancelled: "已停止生成，可以重试或换个问法",
+        retry: "重试一下",
     },
     top: {
         editCode: "编辑代码",
@@ -156,6 +159,11 @@ const zh: Dictionary = {
     },
     sample: {
         tag: "用法小样例",
+        copy: "复制代码",
+        copyHint: "复制这段代码到剪贴板",
+        copied: "已复制",
+        use: "填入编辑器",
+        used: "样例代码已填入编辑器",
     },
     disclaimer: {
         title: "使用须知",
@@ -287,6 +295,9 @@ const en: Dictionary = {
         codeLines: "{n} line{s}",
         codeExpand: "Show code",
         codeFold: "Hide code",
+        stop: "Stop generating",
+        cancelled: "Generation stopped — retry or rephrase it",
+        retry: "Try again",
     },
     top: {
         editCode: "Edit code",
@@ -342,6 +353,11 @@ const en: Dictionary = {
     },
     sample: {
         tag: "Quick sample",
+        copy: "Copy code",
+        copyHint: "Copy this code to the clipboard",
+        copied: "Copied",
+        use: "Use in editor",
+        used: "Sample code copied into the editor",
     },
     disclaimer: {
         title: "Disclaimer",
