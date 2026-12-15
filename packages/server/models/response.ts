@@ -5,6 +5,7 @@ const Schema = mongoose.Schema;
 export interface IResponse extends mongoose.Document {
     time: Date;
     type: string;
+    userId?: string;
     raw?: string;
     data: any;
     feedback: {};
@@ -71,6 +72,11 @@ export const ResponseSchema = new Schema({
     type: {
         type: String,
         required: true,
+    },
+    /* 记录归属：越权校验与历史分页都靠它 */
+    userId: {
+        type: String,
+        index: true,
     },
     time: {
         type: Date,

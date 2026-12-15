@@ -3,11 +3,14 @@ import express from "express";
 import { AlertModel } from "../models/alert";
 import { ResponseModel } from "../models/response";
 import { IUser, UserModel } from "../models/user";
-import { verifyUser } from "../utils/strategy";
+import { requireAdmin, verifyUser } from "../utils/strategy";
 
 export const adminRouter = express.Router();
 
-adminRouter.post("/update-user-role", verifyUser, async (req, res, next) => {
+// 管理端所有接口统一要求管理员身份，避免漏写检查
+adminRouter.use(verifyUser, requireAdmin);
+
+adminRouter.post("/update-user-role", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
@@ -43,7 +46,7 @@ adminRouter.post("/update-user-role", verifyUser, async (req, res, next) => {
     }
 });
 
-adminRouter.get("/active-users", verifyUser, async (req, res, next) => {
+adminRouter.get("/active-users", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
@@ -80,7 +83,6 @@ adminRouter.get("/active-users", verifyUser, async (req, res, next) => {
 
 adminRouter.get(
     "/recent-responses/:limit",
-    verifyUser,
     async (req, res, next) => {
         const user = req.user as IUser;
         const limit = parseInt(req.params.limit);
@@ -113,7 +115,7 @@ adminRouter.get(
     }
 );
 
-adminRouter.get("/response-count", verifyUser, async (req, res, next) => {
+adminRouter.get("/response-count", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
@@ -146,7 +148,7 @@ adminRouter.get("/response-count", verifyUser, async (req, res, next) => {
     }
 });
 
-adminRouter.get("/response-average", verifyUser, async (req, res, next) => {
+adminRouter.get("/response-average", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
@@ -175,7 +177,6 @@ adminRouter.get("/response-average", verifyUser, async (req, res, next) => {
 
 adminRouter.get(
     "/response-count-histogram",
-    verifyUser,
     async (req, res, next) => {
         const user = req.user as IUser;
 
@@ -244,7 +245,6 @@ adminRouter.get(
 
 adminRouter.get(
     "/recent-positive-feedback",
-    verifyUser,
     async (req, res, next) => {
         const user = req.user as IUser;
 
@@ -283,7 +283,6 @@ adminRouter.get(
 
 adminRouter.get(
     "/recent-negative-feedback",
-    verifyUser,
     async (req, res, next) => {
         const user = req.user as IUser;
 
@@ -320,7 +319,7 @@ adminRouter.get(
     }
 );
 
-adminRouter.get("/type-count-histogram", verifyUser, async (req, res, next) => {
+adminRouter.get("/type-count-histogram", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
@@ -352,7 +351,7 @@ adminRouter.get("/type-count-histogram", verifyUser, async (req, res, next) => {
     }
 });
 
-adminRouter.get("/last-week-histogram", verifyUser, async (req, res, next) => {
+adminRouter.get("/last-week-histogram", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
@@ -403,7 +402,7 @@ adminRouter.get("/last-week-histogram", verifyUser, async (req, res, next) => {
     }
 });
 
-adminRouter.get("/average-rating-type", verifyUser, async (req, res, next) => {
+adminRouter.get("/average-rating-type", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
@@ -462,7 +461,6 @@ const responseIdsCache2 = {
 
 adminRouter.post(
     "/get-random-response-to-analyze",
-    verifyUser,
     async (req, res, next) => {
         const user = req.user as IUser;
 
@@ -728,7 +726,6 @@ adminRouter.post(
 
 adminRouter.post(
     "/set-response-analysis",
-    verifyUser,
     async (req, res, next) => {
         const user = req.user as IUser;
 
@@ -796,7 +793,6 @@ adminRouter.post(
 
 adminRouter.get(
     "/get-latest-analyzed-responses/:skip",
-    verifyUser,
     async (req, res, next) => {
         const user = req.user as IUser;
 
@@ -848,7 +844,7 @@ adminRouter.get(
     }
 );
 
-adminRouter.get("/get-response/:id", verifyUser, async (req, res, next) => {
+adminRouter.get("/get-response/:id", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
@@ -875,7 +871,7 @@ adminRouter.get("/get-response/:id", verifyUser, async (req, res, next) => {
     }
 });
 
-adminRouter.get("/get-analyzed-count", verifyUser, async (req, res, next) => {
+adminRouter.get("/get-analyzed-count", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
@@ -906,7 +902,6 @@ adminRouter.get("/get-analyzed-count", verifyUser, async (req, res, next) => {
 
 adminRouter.get(
     "/get-analyzed-responses-raw-data",
-    verifyUser,
     async (req, res, next) => {
         const user = req.user as IUser;
 
@@ -934,7 +929,6 @@ adminRouter.get(
 
 adminRouter.get(
     "/get-all-responses-raw-data",
-    verifyUser,
     async (req, res, next) => {
         const user = req.user as IUser;
 
@@ -958,7 +952,7 @@ adminRouter.get(
     }
 );
 
-adminRouter.get("/get-all-student-data", verifyUser, async (req, res, next) => {
+adminRouter.get("/get-all-student-data", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
@@ -981,7 +975,6 @@ adminRouter.get("/get-all-student-data", verifyUser, async (req, res, next) => {
 
 adminRouter.get(
     "/get-student-usage-data",
-    verifyUser,
     async (req, res, next) => {
         const user = req.user as IUser;
 
@@ -1037,7 +1030,7 @@ adminRouter.get(
 
 /* 敏感提问提醒：学生提到心理困扰、校园关系、伦理等话题时，
    教师端在这里按时间倒序看到记录，并可以标记为已处理。 */
-adminRouter.get("/alerts", verifyUser, async (req, res) => {
+adminRouter.get("/alerts", async (req, res) => {
     const user = req.user as IUser;
 
     if (user.role !== "admin") {
@@ -1096,7 +1089,7 @@ adminRouter.get("/alerts", verifyUser, async (req, res) => {
     }
 });
 
-adminRouter.post("/alerts/:id/handle", verifyUser, async (req, res) => {
+adminRouter.post("/alerts/:id/handle", async (req, res) => {
     const user = req.user as IUser;
 
     if (user.role !== "admin") {

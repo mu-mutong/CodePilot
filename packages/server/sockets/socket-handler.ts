@@ -45,6 +45,9 @@ import { anchorSuggestions, guardQuestion } from "./question-guard";
 import { IUser, UserModel } from "../models/user";
 import { openai } from "../utils/codex";
 import env from "../utils/env";
+import { CODEX_TYPES, ownsResponse } from "../utils/ownership";
+
+const ALLOWED_CODEX_TYPES = new Set<string>(CODEX_TYPES);
 
 export let io: Server;
 
@@ -57,51 +60,71 @@ export const initializeSocket = (server: http.Server) => {
     });
 
     io.use((socket: Socket, next) => {
-        // Upgrade the request to get the bearer token from the header
-        const req = socket.request as any;
-        const token = req._query.token;
+        // 握手时带上 token（socket.io 客户端通过 query 传入）
+        const token = (socket.handshake.query as any)?.token;
 
         if (!token) {
             return next(new Error("Authorization header not found"));
         }
-        console.log(
-            token
-        );
+
         jwt.verify(token, env.JWT_SECRET, (err: any, decoded: any) => {
             if (err) {
                 return next(err);
-            } else {
-                UserModel.findById(decoded._id, (err: any, user: any) => {
-                    if (err) {
-                        return next(err);
-                    } else if (user) {
-                        req.user = user;
+            }
 
-                        return next();
-                    } else {
-                        return next(new Error("User doesn't exist"));
-                    }
-                });
+            UserModel.findById(decoded?._id, (err: any, user: any) => {
+                if (err) {
+                    return next(err);
+                }
+                if (!user) {
+                    return next(new Error("User doesn't exist"));
+                }
+                /* 身份在握手时确定；后续事件一律使用它，
+                   不再相信客户端 payload 里的 userId / from */
+                socket.data.userId = String(user._id);
+                return next();
+            });
+        });
+    });
 
-                socket.on("codex", async ({ from, type, id, data, userId, lang }) => {
-                    /* 输出语言：跟随界面语言，缺省按中文 */
-                    const outputLang: Lang = normalizeLang(
-                        lang !== undefined ? lang : data?.lang
-                    );
+    io.on("connection", (socket: Socket) => {
+        socket.on("disconnect", (reason: string) => {
+            console.log(`Socket disconnected (${socket.id}): ${reason}`);
+        });
 
-                    try {
-                        const user = (await UserModel.findById(
-                            userId
-                        )) as IUser;
+        socket.on("codex", async (payload: any) => {
+            /* 只发给发起请求的这个连接，不让客户端指定广播目标 */
+            const from = socket.id;
+            const { type, id, data = {}, lang } = payload || {};
 
-                        console.log(
-                            "request -> [from]:",
-                            user.firstName + " " + user.lastName,
-                            "[type]:",
-                            type,
-                            "[size]:",
-                            JSON.stringify(data).length
-                        );
+            /* 输出语言：跟随界面语言，缺省按中文 */
+            const outputLang: Lang = normalizeLang(
+                lang !== undefined ? lang : data?.lang
+            );
+
+            try {
+                if (!ALLOWED_CODEX_TYPES.has(type)) {
+                    throw new Error("unsupported codex type");
+                }
+                if (typeof id !== "string" || !id.trim()) {
+                    throw new Error("missing component id");
+                }
+
+                /* 每次事件重新取用户文档，避免把上一次 save 的旧状态写回去 */
+                const user = (await UserModel.findById(
+                    socket.data.userId
+                )) as IUser;
+                if (!user) {
+                    throw new Error("user not found");
+                }
+
+                /* 越权校验：主回答看 id，卡内追问看它所属的主记录 mainId */
+                const ownedId = String(type).endsWith("-reply")
+                    ? data?.mainId
+                    : id;
+                if (!(await ownsResponse(user._id, ownedId))) {
+                    throw new Error("response not owned by user");
+                }
 
                         /* 提问护栏：判断这句话是「课程内 / 普通跑题 / 敏感话题」。
                            分类与留痕都放在后台跑，回答照常生成，不增加等待时间。
@@ -132,7 +155,6 @@ export const initializeSocket = (server: http.Server) => {
                                     user,
                                     outputLang
                                 );
-                                console.log(data.question);
                                 break;
 
                             case "ask-question-reply":
@@ -231,41 +253,31 @@ export const initializeSocket = (server: http.Server) => {
 
                                 break;
                         }
-                    } catch (error: any) {
-                        // 任何一次生成出错都只影响这一轮，不能让进程挂掉
-                        console.error(
-                            "codex request failed:",
-                            type,
-                            id,
-                            error?.message || error
-                        );
+            } catch (error: any) {
+                // 任何一次生成出错都只影响这一轮，不能让进程挂掉
+                console.error(
+                    "codex request failed:",
+                    socket.data.userId,
+                    type,
+                    id,
+                    error?.message || error
+                );
 
-                        io.to(from).emit("codex", {
-                            type: "error",
-                            componentId: id,
-                            message:
-                                outputLang === "en"
-                                    ? "This answer could not be generated, please try again."
-                                    : "这次没能生成回答，请再试一次",
-                        });
-                        io.to(from).emit("codex", {
-                            type: "done",
-                            componentId: id,
-                        });
-                    }
+                const componentId = typeof id === "string" ? id : undefined;
+                io.to(from).emit("codex", {
+                    type: "error",
+                    componentId,
+                    message:
+                        outputLang === "en"
+                            ? "This answer could not be generated, please try again."
+                            : "这次没能生成回答，请再试一次",
+                });
+                io.to(from).emit("codex", {
+                    type: "done",
+                    componentId,
                 });
             }
         });
-    });
-
-    io.on("connection", (socket: any) => {
-        // console.log(
-        //     `Socket connected with user ${socket.request.user?.username}`
-        // );
-    });
-
-    io.on("disconnect", (reason: string) => {
-        console.log(`Disconnected from Socket.IO server: ${reason}`);
     });
 
     io.on("error", (err: Error) => {

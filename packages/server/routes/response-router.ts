@@ -4,6 +4,7 @@ import { v4 as uuid } from "uuid";
 import { ResponseModel } from "../models/response";
 import { IUser, UserModel } from "../models/user";
 import { verifyUser } from "../utils/strategy";
+import { isValidBaseResponseType, ownsResponse } from "../utils/ownership";
 
 export const responseRouter = express.Router();
 
@@ -11,10 +12,20 @@ responseRouter.post("/init-response", verifyUser, async (req, res, next) => {
     const userId = (req.user as IUser)._id;
     const user = await UserModel.findById(userId);
 
-    const { type } = req.body;
+    const { type } = req.body || {};
+
+    if (!isValidBaseResponseType(type)) {
+        res.status(400).json({
+            success: false,
+            type: "init-response",
+            message: "invalid response type",
+        });
+        return;
+    }
 
     const response = new ResponseModel({
         type,
+        userId: String(userId),
     });
 
     const savedResponse = await response.save();
@@ -40,14 +51,25 @@ responseRouter.post("/init-response", verifyUser, async (req, res, next) => {
 
 responseRouter.post("/init-follow-up", verifyUser, async (req, res, next) => {
     const userId = (req.user as IUser)._id;
-    const user = await UserModel.findById(userId);
 
-    const { id, len } = req.body;
+    const { id, len } = req.body || {};
+
+    if (
+        typeof id !== "string" ||
+        typeof len !== "number" ||
+        !(await ownsResponse(userId, id))
+    ) {
+        res.status(403).json({
+            success: false,
+            type: "init-follow-up",
+        });
+        return;
+    }
 
     const response = await ResponseModel.findById(id);
 
-    if (response?.followUps.length === len) {
-        if (response) {
+    if (response && response.followUps.length === len) {
+        {
             const followUp = {
                 id: uuid(),
                 time: new Date(),
@@ -189,14 +211,32 @@ responseRouter.get("/latest", verifyUser, async (req, res, next) => {
 });
 
 responseRouter.post("/set-feedback", verifyUser, async (req, res, next) => {
-    const { rating, reason, responseId, followUpId } = req.body;
+    const { rating, reason, responseId, followUpId } = req.body || {};
+    if (
+        typeof responseId !== "string" ||
+        typeof rating !== "number" ||
+        rating < 1 ||
+        rating > 5
+    ) {
+        res.status(400).json({ success: false, type: "set-feedback" });
+        return;
+    }
+
     const userId = (req.user as IUser)._id;
 
     try {
+        if (!(await ownsResponse(userId, responseId))) {
+            res.status(403).json({ success: false, type: "set-feedback" });
+            return;
+        }
+
         const response = await ResponseModel.findById(responseId);
         const user = await UserModel.findById(userId);
 
         if (response && user) {
+            const safeReason =
+                typeof reason === "string" ? reason.slice(0, 500) : "";
+
             if (followUpId) {
                 const followUps = response.followUps;
 
@@ -204,22 +244,28 @@ responseRouter.post("/set-feedback", verifyUser, async (req, res, next) => {
                     (f) => f.id === followUpId
                 );
 
-                if (followUpIndex !== -1) {
-                    followUps[followUpIndex] = {
-                        ...followUps[followUpIndex],
-                        feedback: {
-                            rating,
-                            reason,
-                            time: new Date(),
-                        },
-                    };
+                if (followUpIndex === -1) {
+                    res.status(404).json({
+                        success: false,
+                        type: "set-feedback",
+                    });
+                    return;
                 }
+
+                followUps[followUpIndex] = {
+                    ...followUps[followUpIndex],
+                    feedback: {
+                        rating,
+                        reason: safeReason,
+                        time: new Date(),
+                    },
+                };
 
                 response.followUps = followUps;
             } else {
                 response.feedback = {
                     rating,
-                    reason,
+                    reason: safeReason,
                     time: new Date(),
                 };
             }

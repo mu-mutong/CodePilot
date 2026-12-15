@@ -53,6 +53,20 @@ export const jwtPassport = passport.use(
 // Verify an incoming user with jwt strategy we just configured above
 export const verifyUser = passport.authenticate("jwt", { session: false });
 
+/** 管理端接口统一闸门：必须已登录且角色为 admin */
+export const requireAdmin = (req: any, res: any, next: any) => {
+    const user = req.user as { role?: string } | undefined;
+    if (!user || user.role !== "admin") {
+        res.status(403).json({
+            success: false,
+            name: "Forbidden",
+            message: "Admin access required",
+        });
+        return;
+    }
+    next();
+};
+
 export const getRefreshToken = (user: any) => {
     console.log(
         "getRefreshToken called",

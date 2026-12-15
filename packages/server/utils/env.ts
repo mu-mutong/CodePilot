@@ -14,7 +14,8 @@ const SESSION_EXPIRY = process.env.SESSION_EXPIRY;
 const REFRESH_TOKEN_EXPIRY = process.env.REFRESH_TOKEN_EXPIRY;
 const PORT_PREFIX = process.env.PORT_PREFIX;
 const REFRESH_TOKEN_SECRET = process.env.REFRESH_TOKEN_SECRET;
-const JWT_SECRET = process.env.SESSION_EXPIRY;
+/* 之前这里误写成 process.env.SESSION_EXPIRY，等于拿过期秒数当签名密钥 */
+const JWT_SECRET = process.env.JWT_SECRET;
 const WHITELISTED_DOMAINS = process.env.WHITELISTED_DOMAINS;
 const COOKIE_SECRET = process.env.COOKIE_SECRET;
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
@@ -70,6 +71,14 @@ if (REFRESH_TOKEN_SECRET === undefined) {
 
 if (JWT_SECRET === undefined) {
     throw Error("JWT_SECRET not set in .env");
+}
+
+if (JWT_SECRET === SESSION_EXPIRY) {
+    throw Error("JWT_SECRET must be an independent secret, not SESSION_EXPIRY");
+}
+
+if (JWT_SECRET.length < 16) {
+    throw Error("JWT_SECRET is too short (at least 16 characters)");
 }
 
 if (SESSION_EXPIRY === undefined) {
