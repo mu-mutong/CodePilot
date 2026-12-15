@@ -50,6 +50,7 @@
     "scripts": {
         "start": "tsc && node dist/server.js",
         "dev": "nodemon --watch . --ext ts --exec \"ts-node -T server.ts\"",
-        "migrate": "ts-node -T scripts/migrate-user-responses.ts"
+        "migrate": "ts-node -T scripts/migrate-user-responses.ts",
+        "test": "node --require ts-node/register/transpile-only --test tests/parsers.test.ts tests/rate-limit.test.ts tests/ownership.test.ts"
     }
 }

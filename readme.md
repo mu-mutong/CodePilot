@@ -368,6 +368,7 @@ curl -X POST http://localhost:30001/api/auth/signup \
    - 任何 `.env` / `.env.*` 文件（模板除外）
    - 文件内容命中密钥特征：`sk-…`、`ghp_…`、`github_pat_…`、`AKIA…`、`xox…`、`PRIVATE KEY`
 3. **代码里只读环境变量**：`process.env.OPENAI_API_KEY`，源码中不写默认值。
+3. **CI 二次扫描**：`.github/workflows/ci.yml` 的 `secrets` 任务运行 `node scripts/check-secrets.mjs`，对 git 跟踪的全部文件再做一遍密钥扫描，本地可用 `npm run check:secrets` 自查。
 4. **泄露后的处理**：吊销 key → 修复代码 → 重写历史清除泄露提交 → 重新生成 key。只删最新一个提交是不够的，历史里仍然可查。
 
 克隆仓库后钩子即生效，无需额外配置。换到没有钩子的机器上工作前，先确认 `git config core.hooksPath` 输出 `.githooks`。
@@ -376,7 +377,6 @@ curl -X POST http://localhost:30001/api/auth/signup \
 
 ## 11. 已知限制
 
-- `utils/env.ts` 中 `JWT_SECRET` 实际取自 `SESSION_EXPIRY`，这是历史遗留的赋值错误，尚未修复；在此之前请把 `SESSION_EXPIRY` 当作 JWT 签名密钥来理解。
 - 后端没有 `fix-code-reply`，错误诊断的追问按一次新的诊断提交处理；前端把它归到同一轮窗口里显示，评分写它自己的记录 id。
 - 敏感提问提醒只做了后端接口，还没有教师端界面：`GET /api/admin/alerts` 需要以 `role="admin"` 的账号调用，库里默认账号是普通学生角色。
 - 只支持 npm 安装。原来的 `yarn.lock` 语法损坏（yarn 解析到第 10079 行直接报 `Invalid value type`），已从仓库移除，`lerna.json` 也改成 `npmClient: "npm"`；用 yarn 会绕过 `package-lock.json` 重新解析一套版本，不保证能复现。
@@ -390,3 +390,22 @@ curl -X POST http://localhost:30001/api/auth/signup \
 本项目的界面原型、数据结构与部分早期实现参考了 Majeed Kazemi 的开源项目 [code-aid](https://github.com/MajeedKazemi/code-aid.git)，在此致谢。参考之后代码被大幅重写：提问流程、提示词与标记协议、中英双语界面、回答排版、历史还原都是在本仓库重新做的。
 
 本仓库的贡献者只有仓库所有者（`mu-mutong`）一人；上游作者是参考来源，**不列为本项目贡献者**。
+
+---
+
+## 13. 测试与 CI
+
+### 本地测试
+
+```bash
+npm test               # 依次运行服务端与客户端单元测试
+npm run check:secrets  # 扫描 git 跟踪文件里的疑似密钥
+```
+
+- 服务端测试在 `packages/server/tests`：回答标记解析器兜底（`parsers.test.ts`）、内存限流（`rate-limit.test.ts`）、响应归属与类型白名单（`ownership.test.ts`）。
+- 客户端测试在 `packages/client/tests`：回答文本转义与渲染（`text.test.ts`）、历史记录还原（`history.test.ts`）。
+- 测试用 Node 内置的 `node:test`，通过 ts-node 直接转译 TypeScript，不需要额外测试框架；测试不连接 MongoDB，也不调用模型接口。
+
+### 持续集成
+
+`.github/workflows/ci.yml` 在 push 到 `main` 与 Pull Request 时运行三个任务：密钥扫描、服务端（`tsc --noEmit` + `npm test --workspace server`）、客户端（`tsc --noEmit` + `npm test --workspace client` + `npm run build --workspace client`）。

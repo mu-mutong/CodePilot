@@ -7,7 +7,9 @@
         "packages/*"
     ],
     "scripts": {
-        "dev": "lerna run --parallel --stream dev"
+        "dev": "lerna run --parallel --stream dev",
+        "test": "npm test --workspace server && npm test --workspace client",
+        "check:secrets": "node scripts/check-secrets.mjs"
     },
     "devDependencies": {
         "lerna": "^5.0.0",

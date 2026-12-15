@@ -368,6 +368,7 @@ The repository once had an API key hard-coded and pushed to a public repo. The c
    - any `.env` / `.env.*` file (templates excepted)
    - file contents matching key patterns: `sk-…`, `ghp_…`, `github_pat_…`, `AKIA…`, `xox…`, `PRIVATE KEY`
 3. **Code only reads environment variables**: `process.env.OPENAI_API_KEY`, with no default value in the source.
+3. **Second scan in CI**: the `secrets` job in `.github/workflows/ci.yml` runs `node scripts/check-secrets.mjs` over every git-tracked file; run `npm run check:secrets` locally to self-check.
 4. **After a leak**: revoke the key → fix the code → rewrite history to remove the leaking commit → generate a new key. Deleting only the latest commit is not enough; the history still holds it.
 
 The hook takes effect as soon as the repository is cloned, with no extra setup. Before working on a machine without hooks, confirm `git config core.hooksPath` prints `.githooks`.
@@ -376,7 +377,6 @@ The hook takes effect as soon as the repository is cloned, with no extra setup. 
 
 ## 11. Known limitations
 
-- In `utils/env.ts`, `JWT_SECRET` is actually read from `SESSION_EXPIRY`. This is a legacy assignment bug that has not been fixed; until it is, treat `SESSION_EXPIRY` as the JWT signing secret.
 - There is no `fix-code-reply` on the back end, so a follow-up in Error Diagnosis is handled as a new diagnosis. The front end still groups it inside the same round window and writes its rating against its own record id.
 - Sensitive-question alerts exist only as a back-end API, with no teacher UI yet: `GET /api/admin/alerts` requires an account with `role="admin"`, while the default account in the database is a normal student.
 - Only npm installation is supported. The original `yarn.lock` was syntactically broken (yarn failed at line 10079 with `Invalid value type`) and has been removed from the repository, and `lerna.json` now sets `npmClient: "npm"`; yarn would bypass `package-lock.json` and resolve a fresh set of versions, so reproducibility is not guaranteed.
@@ -390,3 +390,22 @@ The hook takes effect as soon as the repository is cloned, with no extra setup. 
 The UI prototype, data model, and parts of the early implementation were informed by Majeed Kazemi's open-source project [code-aid](https://github.com/MajeedKazemi/code-aid.git). Many thanks to the author. The code has since been largely rewritten: the question flow, prompts and marker protocol, bilingual UI, answer layout, and history restore were all redone in this repository.
 
 The only contributor to this repository is its owner (`mu-mutong`). The upstream author is credited as a reference, and is **not** listed as a contributor here.
+
+---
+
+## 13. Tests and CI
+
+### Local tests
+
+```bash
+npm test               # run the server and client unit tests
+npm run check:secrets  # scan git-tracked files for likely secrets
+```
+
+- Server tests live in `packages/server/tests`: parser fallbacks (`parsers.test.ts`), in-memory rate limiting (`rate-limit.test.ts`), response ownership and type whitelist (`ownership.test.ts`).
+- Client tests live in `packages/client/tests`: answer text escaping/rendering (`text.test.ts`) and history restoration (`history.test.ts`).
+- Tests use Node's built-in `node:test` with ts-node for TypeScript; no extra test framework is needed, and the unit tests do not connect to MongoDB or call the model API.
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs three jobs on pushes to `main` and on pull requests: secret scan, server (`tsc --noEmit` + `npm test --workspace server`), and client (`tsc --noEmit` + `npm test --workspace client` + `npm run build --workspace client`).

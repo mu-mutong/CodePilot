@@ -5,7 +5,8 @@
     "scripts": {
         "dev": "vite --port 3000",
         "build": "tsc && vite build",
-        "serve": "vite preview"
+        "serve": "vite preview",
+        "test": "node --require ./tests/register.js --test tests/text.test.ts tests/history.test.ts"
     },
     "eslintConfig": {
         "extends": [
