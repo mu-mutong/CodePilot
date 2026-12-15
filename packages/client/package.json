@@ -6,7 +6,7 @@
         "dev": "vite --port 3000",
         "build": "tsc && vite build",
         "serve": "vite preview",
-        "test": "node --require ./tests/register.js --test tests/text.test.ts tests/history.test.ts tests/export.test.ts"
+        "test": "node --require ./tests/register.js --test tests/text.test.ts tests/history.test.ts tests/export.test.ts tests/dashboard-utils.test.ts"
     },
     "eslintConfig": {
         "extends": [

@@ -27,6 +27,7 @@ import { HomePage } from "./routes/home-page";
 import { LoginPage } from "./routes/login-page";
 import { ResponsePage } from "./routes/response-page";
 import { SummaryPage } from "./routes/summary-page";
+import { DashboardPage } from "./routes/dashboard-page";
 
 const rootEl = document.getElementById("root");
 if (!rootEl) throw new Error("[index.html] missing root element");
@@ -125,6 +126,14 @@ function App() {
                                 element={
                                     <RequireAuth role="admin">
                                         <AnalyzePage />
+                                    </RequireAuth>
+                                }
+                            />
+                            <Route
+                                path="/dashboard"
+                                element={
+                                    <RequireAuth role="admin">
+                                        <DashboardPage />
                                     </RequireAuth>
                                 }
                             />

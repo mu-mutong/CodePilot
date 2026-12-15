@@ -15,6 +15,8 @@ import {
     apiSetFeedback,
 } from "../api/api";
 import { AuthContext, SocketContext } from "../context";
+import { Link } from "react-router-dom";
+
 import { Dictionary, Lang, useLang } from "../i18n";
 import { LangSwitch } from "./lang-switch";
 import { DisclaimerComponent } from "./utils/disclaimer";
@@ -1423,6 +1425,11 @@ export const CodePilotAssistant = () => {
                     <span>CodePilot</span>
                 </div>
                 <div className="nav-user">
+                    {context?.user?.role === "admin" && (
+                        <Link to="/dashboard" className="nav-admin-link">
+                            {lang === "zh" ? "教学看板" : "Dashboard"}
+                        </Link>
+                    )}
                     <LangSwitch />
                     <span
                         style={{

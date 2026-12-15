@@ -30,6 +30,11 @@ export const NavigationBar = (props: NavigationBarProps) => {
             </Link>
 
             <div className="nav-user">
+                {context?.user?.role === "admin" && (
+                    <Link to="/dashboard" className="nav-admin-link">
+                        教学看板
+                    </Link>
+                )}
                 {context?.user && (
                     <div className="user-avatar" title={`${context.user.firstName} ${context.user.lastName}`}>
                         <img
