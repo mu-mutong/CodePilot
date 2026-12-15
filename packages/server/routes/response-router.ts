@@ -1,4 +1,5 @@
 import express from "express";
+import mongoose from "mongoose";
 import { v4 as uuid } from "uuid";
 
 import { ResponseModel } from "../models/response";
@@ -10,7 +11,6 @@ export const responseRouter = express.Router();
 
 responseRouter.post("/init-response", verifyUser, async (req, res, next) => {
     const userId = (req.user as IUser)._id;
-    const user = await UserModel.findById(userId);
 
     const { type } = req.body || {};
 
@@ -30,13 +30,7 @@ responseRouter.post("/init-response", verifyUser, async (req, res, next) => {
 
     const savedResponse = await response.save();
 
-    if (savedResponse && user) {
-        user.responses.push(savedResponse);
-        // user.canUseToolbox = false;
-        // user.generating = true;
-
-        await user.save();
-
+    if (savedResponse) {
         res.json({
             id: savedResponse._id,
             success: true,
@@ -44,7 +38,7 @@ responseRouter.post("/init-response", verifyUser, async (req, res, next) => {
     } else {
         res.json({
             success: false,
-            type:"init-response",
+            type: "init-response",
         });
     }
 });
@@ -146,68 +140,134 @@ const hasContent = (resp: any) => {
     );
 };
 
+/** 历史记录单条格式：只保留前端渲染得出来的字段 */
+const formatRecord = (r: any) => {
+    const followUps = (r.followUps || [])
+        .filter(
+            (f: any) =>
+                typeof f?.question === "string" &&
+                f.question.trim() &&
+                hasContent(f?.response || f?.data?.response)
+        )
+        .map((f: any) => ({
+            id: f.id,
+            time: f.time,
+            question: f.question,
+            response: slimResponse(f.response || f.data?.response),
+            feedback: f.feedback || {},
+        }));
+
+    return {
+        id: String(r._id),
+        time: r.time,
+        type: r.type,
+        question: typeof r?.data?.question === "string" ? r.data.question : "",
+        code: typeof r?.data?.code === "string" ? r.data.code : "",
+        /* 学生提交时的原始代码（老记录没有就退回格式化后的 code） */
+        originalCode:
+            typeof r?.data?.originalCode === "string"
+                ? r.data.originalCode
+                : "",
+        parentId: r?.data?.parentId || null,
+        lang: r?.data?.lang || null,
+        response: slimResponse(r?.data?.response),
+        followUps,
+        feedback: r?.feedback || {},
+        finished: !!r.finished,
+    };
+};
+
+interface Cursor {
+    time: Date;
+    id: any;
+}
+
+const encodeCursor = (r: any) =>
+    `${new Date(r.time).toISOString()}|${String(r._id)}`;
+
+const parseCursor = (raw: any): Cursor | null => {
+    if (typeof raw !== "string" || !raw) return null;
+    const [timePart, idPart] = raw.split("|");
+    const time = new Date(timePart);
+    if (isNaN(time.getTime())) return null;
+    if (idPart && mongoose.Types.ObjectId.isValid(idPart)) {
+        return { time, id: new mongoose.Types.ObjectId(idPart) };
+    }
+    return { time, id: null };
+};
+
+/** 时间倒序 + _id 倒序的游标条件，同一毫秒的记录也不会漏/重 */
+const cursorQuery = (cursor: Cursor | null) => {
+    if (!cursor) return {};
+    if (!cursor.id) return { time: { $lt: cursor.time } };
+    return {
+        $or: [
+            { time: { $lt: cursor.time } },
+            { time: cursor.time, _id: { $lt: cursor.id } },
+        ],
+    };
+};
+
 responseRouter.get("/latest", verifyUser, async (req, res, next) => {
-    const userId = (req.user as IUser)._id;
+    const userId = String((req.user as IUser)._id);
 
-    const user = await UserModel.findById(userId);
+    const parsedLimit = parseInt(String(req.query.limit || ""), 10);
+    const limit = Math.min(
+        100,
+        Math.max(1, Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 50)
+    );
 
-    /* user.responses 里是整份快照（老实现 push 的是整条文档），
-       取 _id 去 responses 集合拿最新的那一份 */
-    const ids = (user?.responses || [])
-        .map((r: any) => r?._id || r)
-        .filter(Boolean);
+    let cursor = parseCursor(req.query.before);
+    const collected: any[] = [];
+    let nextCursor: string | null = null;
+    let hasMore = false;
 
-    if (ids.length === 0) {
-        res.json({ responses: [], success: true });
-        return;
+    /* 过滤掉空壳记录后可能凑不满一页，所以按批次继续往后扫 */
+    const BATCH = Math.min(200, Math.max(limit * 2, 40));
+
+    while (collected.length < limit) {
+        const records = await ResponseModel.find({
+            userId,
+            ...cursorQuery(cursor),
+        })
+            .sort({ time: -1, _id: -1 })
+            .limit(BATCH)
+            .lean()
+            .exec();
+
+        if (!records.length) break;
+
+        let pageFull = false;
+        for (const r of records) {
+            if (!hasContent((r as any)?.data?.response)) continue;
+            collected.push(formatRecord(r));
+            if (collected.length >= limit) {
+                nextCursor = encodeCursor(r);
+                pageFull = true;
+                break;
+            }
+        }
+
+        if (pageFull) break;
+        if (records.length < BATCH) break;
+
+        const last: any = records[records.length - 1];
+        cursor = { time: last.time, id: last._id };
     }
 
-    const records = await ResponseModel.find({ _id: { $in: ids } })
-        .sort({ time: -1 })
-        .limit(200)
-        .lean()
-        .exec();
+    if (nextCursor) {
+        hasMore = !!(await ResponseModel.exists({
+            userId,
+            ...cursorQuery(parseCursor(nextCursor)),
+        }));
+    }
 
-    const responses = records
-        .filter((r: any) => hasContent(r?.data?.response))
-        .slice(0, 100)
-        .map((r: any) => {
-            const followUps = (r.followUps || [])
-                .filter(
-                    (f: any) =>
-                        typeof f?.question === "string" &&
-                        f.question.trim() &&
-                        hasContent(f?.response || f?.data?.response)
-                )
-                .map((f: any) => ({
-                    id: f.id,
-                    time: f.time,
-                    question: f.question,
-                    response: slimResponse(f.response || f.data?.response),
-                    feedback: f.feedback || {},
-                }));
-
-            return {
-                id: String(r._id),
-                time: r.time,
-                type: r.type,
-                question: typeof r?.data?.question === "string" ? r.data.question : "",
-                code: typeof r?.data?.code === "string" ? r.data.code : "",
-                /* 学生提交时的原始代码（老记录没有就退回格式化后的 code） */
-                originalCode:
-                    typeof r?.data?.originalCode === "string"
-                        ? r.data.originalCode
-                        : "",
-                parentId: r?.data?.parentId || null,
-                lang: r?.data?.lang || null,
-                response: slimResponse(r?.data?.response),
-                followUps,
-                feedback: r?.feedback || {},
-                finished: !!r.finished,
-            };
-        });
-
-    res.json({ responses, success: true });
+    res.json({
+        responses: collected,
+        nextCursor: hasMore ? nextCursor : null,
+        hasMore,
+        success: true,
+    });
 });
 
 responseRouter.post("/set-feedback", verifyUser, async (req, res, next) => {

@@ -1,7 +1,6 @@
 import mongoose from "mongoose";
 
 import { ResponseModel } from "../models/response";
-import { UserModel } from "../models/user";
 
 /**
  * 判断某条回答是否属于当前用户。
@@ -26,12 +25,17 @@ export const ownsResponse = async (
         return String((response as any).userId) === String(userId);
     }
 
-    const user = await UserModel.findById(userId)
-        .select("responses._id")
-        .lean()
-        .exec();
+    /* 兼容迁移前还没回填 userId 的老记录：直接读原始集合里的 responses 列表。
+       执行一次 scripts/migrate-user-responses.ts 之后就不会走到这里 */
+    if (!mongoose.Types.ObjectId.isValid(String(userId))) return false;
+    const legacy = await mongoose.connection
+        .collection("users")
+        .findOne(
+            { _id: new mongoose.Types.ObjectId(String(userId)) },
+            { projection: { responses: 1 } }
+        );
 
-    return ((user as any)?.responses || []).some(
+    return (legacy?.responses || []).some(
         (r: any) => String(r?._id) === id
     );
 };

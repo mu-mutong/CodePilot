@@ -76,7 +76,6 @@ export const ResponseSchema = new Schema({
     /* 记录归属：越权校验与历史分页都靠它 */
     userId: {
         type: String,
-        index: true,
     },
     time: {
         type: Date,
@@ -119,6 +118,9 @@ export const ResponseSchema = new Schema({
         default: false,
     },
 });
+
+/* 历史列表查询：按用户取、按时间倒序翻页 */
+ResponseSchema.index({ userId: 1, time: -1 });
 
 export const ResponseModel = mongoose.model<IResponse>(
     "Response",

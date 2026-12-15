@@ -178,8 +178,16 @@ export const apiKeywordUsageExample = (
         }),
     });
 
-export const apiRecentResponses = (token: string | null | undefined) =>
-    fetch(env.API_URL + "/api/responses/latest", {
+export const apiRecentResponses = (
+    token: string | null | undefined,
+    options?: { limit?: number; before?: string }
+) => {
+    const params: string[] = [];
+    if (options?.limit) params.push(`limit=${encodeURIComponent(String(options.limit))}`);
+    if (options?.before) params.push(`before=${encodeURIComponent(options.before)}`);
+    const query = params.length ? `?${params.join("&")}` : "";
+
+    return fetch(env.API_URL + "/api/responses/latest" + query, {
         method: "GET",
         credentials: "include",
         headers: {
@@ -187,6 +195,7 @@ export const apiRecentResponses = (token: string | null | undefined) =>
             Authorization: `Bearer ${token}`,
         },
     });
+};
 
 export const apiSetFeedback = (
     token: string | null | undefined,

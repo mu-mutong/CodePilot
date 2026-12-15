@@ -1,8 +1,6 @@
 import mongoose from "mongoose";
 import passportLocalMongoose from "passport-local-mongoose";
 
-import { IResponse, ResponseSchema } from "./response";
-
 const Schema = mongoose.Schema;
 
 const Session = new Schema({
@@ -17,7 +15,6 @@ export interface IUser extends mongoose.Document {
     firstName: string;
     lastName: string;
     role: string;
-    responses: Array<IResponse>;
     canUseToolbox: boolean;
     refreshToken: Array<{ refreshToken: string }>;
     generating: boolean;
@@ -55,7 +52,6 @@ const UserSchema = new Schema({
         enum: ["admin", "user", "student"],
         default: "user",
     },
-    responses: [ResponseSchema],
     canUseToolbox: {
         type: Boolean,
         default: true,

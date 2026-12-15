@@ -960,7 +960,7 @@ export const CodePilotAssistant = () => {
 
         if (!token || restoredFor.current === token) return;
 
-        apiRecentResponses(token)
+        apiRecentResponses(token, { limit: 100 })
             .then(async (res) => {
                 const data = await res.json();
                 if (!alive || !data?.success || !Array.isArray(data.responses)) {

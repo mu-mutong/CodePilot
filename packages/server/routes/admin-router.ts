@@ -1,4 +1,5 @@
 import express from "express";
+import mongoose from "mongoose";
 
 import { AlertModel } from "../models/alert";
 import { ResponseModel } from "../models/response";
@@ -61,32 +62,44 @@ adminRouter.get("/active-users", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
-        const users = await UserModel.find({
-            "responses.19": { $exists: true },
-        }).exec();
+        /* 响应已从用户文档拆到 responses 集合，按 userId 聚合统计 */
+        const counts = await ResponseModel.aggregate([
+            { $group: { _id: "$userId", count: { $sum: 1 } } },
+            { $match: { count: { $gte: 20 }, _id: { $ne: null } } },
+            { $sort: { count: -1 } },
+        ]);
 
-        if (users) {
-            res.json({
-                users: users.map((u) => {
+        const userIds = counts
+            .map((c: any) => String(c._id))
+            .filter((id: string) => mongoose.Types.ObjectId.isValid(id));
+
+        const users = await UserModel.find({ _id: { $in: userIds } })
+            .select("username firstName lastName")
+            .lean()
+            .exec();
+
+        const byId = new Map<string, any>(
+            users.map((u: any) => [String(u._id), u])
+        );
+
+        res.json({
+            users: counts
+                .map((c: any) => {
+                    const u = byId.get(String(c._id));
+                    if (!u) return null;
                     return {
                         id: u._id,
                         username: u.username,
                         firstName: u.firstName,
                         lastName: u.lastName,
-                        responses: u.responses.length,
+                        responses: c.count,
                     };
-                }),
-            });
-        } else {
-            res.statusCode = 404;
-            res.send({
-                name: "UserNotFoundError",
-                message: "User not found",
-            });
-        }
+                })
+                .filter(Boolean),
+        });
     } else {
-        res.status(401).json({
-            message: "unauthorized access to /admin/recent-responses",
+        res.status(403).json({
+            message: "unauthorized access to /admin/active-users",
             success: false,
         });
     }
@@ -971,15 +984,18 @@ adminRouter.get("/get-all-student-data", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
-        // get all users
-        const users = await UserModel.find({}).exec();
+        /* 只返回管理端需要的字段，避免把密码哈希、盐、刷新令牌带出去 */
+        const users = await UserModel.find({})
+            .select(
+                "username firstName lastName role canUseToolbox participateInResearch createdAt"
+            )
+            .lean()
+            .exec();
 
-        if (users) {
-            res.json({
-                users,
-                success: true,
-            });
-        }
+        res.json({
+            users,
+            success: true,
+        });
     } else {
         res.status(401).json({
             message: "unauthorized access to /admin/get-all-student-data",
@@ -994,46 +1010,49 @@ adminRouter.get(
         const user = req.user as IUser;
 
         if (user.role === "admin") {
-            // get the count of responses for each User:
-            const users = await UserModel.find({}).exec();
+            /* 按 userId 聚合每种回答类型的数量，不再依赖 user.responses */
+            const [users, grouped] = await Promise.all([
+                UserModel.find({})
+                    .select("username firstName lastName")
+                    .lean()
+                    .exec(),
+                ResponseModel.aggregate([
+                    {
+                        $group: {
+                            _id: "$userId",
+                            types: { $push: "$type" },
+                            count: { $sum: 1 },
+                        },
+                    },
+                ]),
+            ]);
 
-            const responses = [];
+            const byUser = new Map<string, any>(
+                grouped.map((g: any) => [String(g._id), g])
+            );
 
-            for (let i = 0; i < users.length; i++) {
-                const user = users[i];
-
+            const responses = users.map((u: any) => {
+                const g = byUser.get(String(u._id));
                 const r: any = {};
-
-                for (let j = 0; j < user.responses.length; j++) {
-                    const response = user.responses[j];
-
-                    if (r[response.type]) {
-                        r[response.type] += 1;
-                    } else {
-                        r[response.type] = 1;
-                    }
-                }
-
-                responses.push({
-                    firstName: user.firstName,
-                    lastName: user.lastName,
-                    username: user.username,
-                    responses: r,
-                    count: user.responses.length,
+                (g?.types || []).forEach((type: string) => {
+                    r[type] = (r[type] || 0) + 1;
                 });
-            }
-
-            // sort by number of responses
-            responses.sort((a, b) => {
-                return b.count - a.count;
+                return {
+                    firstName: u.firstName,
+                    lastName: u.lastName,
+                    username: u.username,
+                    responses: r,
+                    count: g?.count || 0,
+                };
             });
 
-            if (responses) {
-                res.json({
-                    responses,
-                    success: true,
-                });
-            }
+            // sort by number of responses
+            responses.sort((a, b) => b.count - a.count);
+
+            res.json({
+                responses,
+                success: true,
+            });
         } else {
             res.status(401).json({
                 message: "unauthorized access to /admin/get-student-usage-data",

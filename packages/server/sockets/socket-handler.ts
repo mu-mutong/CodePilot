@@ -671,9 +671,6 @@ async function explainCode(
 
         await response.save();
     }
-
-    // TODO: check if this line is needed!
-    // user.responses.push(savedResponse);
     user.generating = false;
     user.canUseToolbox = false;
     await user.save();
@@ -771,9 +768,6 @@ async function writeCode(
 
         await response.save();
     }
-
-    // TODO: check if this line is needed!
-    // user.responses.push(savedResponse);
     user.generating = false;
     user.canUseToolbox = false;
     await user.save();
@@ -875,9 +869,6 @@ async function askQuestion(
 
         await response.save();
     }
-
-    // TODO: check if this line is needed!
-    // user.responses.push(savedResponse);
     user.generating = false;
     user.canUseToolbox = false;
     await user.save();
@@ -980,8 +971,6 @@ async function askQuestionFromCode(
 
         await response.save();
     }
-
-    // user.responses.push(savedResponse);
     user.canUseToolbox = false;
     user.generating = false;
     await user.save();
@@ -1081,8 +1070,6 @@ async function fixCode(
 
         await response.save();
     }
-
-    // user.responses.push(savedResponse);
     user.canUseToolbox = false;
     user.generating = false;
     await user.save();
