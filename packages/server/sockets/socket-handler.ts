@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "async_hooks";
 import * as http from "http";
 import jwt from "jsonwebtoken";
 // import { ChatCompletionRequestMessage } from "openai";
@@ -43,7 +44,7 @@ import {
 import { ResponseModel } from "../models/response";
 import { anchorSuggestions, guardQuestion } from "./question-guard";
 import { IUser, UserModel } from "../models/user";
-import { openai } from "../utils/codex";
+import { streamCompletion } from "../utils/codex-stream";
 import env from "../utils/env";
 import { CODEX_TYPES, ownsResponse } from "../utils/ownership";
 import { consume } from "../utils/rate-limit";
@@ -61,6 +62,25 @@ const MAX_CODE_LENGTH = 20000;
 const MAX_PAYLOAD_LENGTH = 200 * 1024;
 const activeByUser = new Map<string, number>();
 let activeTotal = 0;
+
+/* 正在进行的生成：按「用户:组件」登记 AbortController，用于取消/清理 */
+const activeControllers = new Map<string, AbortController>();
+const genKey = (userId: string, componentId: string) =>
+    `${userId}:${componentId}`;
+
+interface GenerationContext {
+    userId: string;
+    componentId: string;
+    controller: AbortController;
+    calls: number;
+    promptTokens: number;
+    completionTokens: number;
+    truncated: number;
+}
+
+/* 通过 AsyncLocalStorage 把取消信号与用量统计传给底层流式调用，
+   不用给每个业务处理函数都加参数 */
+const generationContext = new AsyncLocalStorage<GenerationContext>();
 
 export let io: Server;
 
@@ -106,6 +126,18 @@ export const initializeSocket = (server: http.Server) => {
             console.log(`Socket disconnected (${socket.id}): ${reason}`);
         });
 
+        /* 客户端点「停止」：只允许取消自己名下的生成 */
+        socket.on("codex-cancel", (payload: any) => {
+            const componentId = payload?.componentId;
+            const userId = socket.data.userId;
+            if (typeof componentId !== "string" || !userId) return;
+
+            const controller = activeControllers.get(
+                genKey(String(userId), componentId)
+            );
+            if (controller) controller.abort();
+        });
+
         socket.on("codex", async (payload: any) => {
             /* 只发给发起请求的这个连接，不让客户端指定广播目标 */
             const from = socket.id;
@@ -118,6 +150,16 @@ export const initializeSocket = (server: http.Server) => {
 
             let uidKey = "";
             let counted = false;
+            let controllerKey = "";
+            let controller: AbortController | null = null;
+            let ctxRef: GenerationContext | null = null;
+            const metrics = {
+                calls: 0,
+                promptTokens: 0,
+                completionTokens: 0,
+                truncated: 0,
+                startedAt: Date.now(),
+            };
 
             try {
                 if (!ALLOWED_CODEX_TYPES.has(type)) {
@@ -175,6 +217,15 @@ export const initializeSocket = (server: http.Server) => {
                 }
 
                 uidKey = String(user._id);
+
+                /* 同一条记录已在生成中，重复事件直接拒绝，避免同一轮跑两遍 */
+                controllerKey = genKey(uidKey, id);
+                if (activeControllers.has(controllerKey)) {
+                    const running: any = new Error("generation already running");
+                    running.code = "BUSY";
+                    throw running;
+                }
+
                 if (
                     (activeByUser.get(uidKey) || 0) >= MAX_ACTIVE_PER_USER ||
                     activeTotal >= MAX_ACTIVE_TOTAL
@@ -198,6 +249,19 @@ export const initializeSocket = (server: http.Server) => {
                 activeTotal += 1;
                 counted = true;
 
+                controller = new AbortController();
+                activeControllers.set(controllerKey, controller);
+                const ctx: GenerationContext = {
+                    userId: uidKey,
+                    componentId: id,
+                    controller,
+                    calls: 0,
+                    promptTokens: 0,
+                    completionTokens: 0,
+                    truncated: 0,
+                };
+                ctxRef = ctx;
+
                         /* 提问护栏：判断这句话是「课程内 / 普通跑题 / 敏感话题」。
                            分类与留痕都放在后台跑，回答照常生成，不增加等待时间。
                            普通跑题不打扰老师，只有涉及身心安全、伦理的才写 alert。 */
@@ -218,6 +282,7 @@ export const initializeSocket = (server: http.Server) => {
                             });
                         }
 
+                        await generationContext.run(ctx, async () => {
                         switch (type) {
                             case "ask-question":
                                 await askQuestion(
@@ -325,6 +390,12 @@ export const initializeSocket = (server: http.Server) => {
 
                                 break;
                         }
+                        });
+
+                metrics.calls = ctx.calls;
+                metrics.promptTokens = ctx.promptTokens;
+                metrics.completionTokens = ctx.completionTokens;
+                metrics.truncated = ctx.truncated;
             } catch (error: any) {
                 // 任何一次生成出错都只影响这一轮，不能让进程挂掉
                 console.error(
@@ -339,6 +410,7 @@ export const initializeSocket = (server: http.Server) => {
                     outputLang === "en"
                         ? "This answer could not be generated, please try again."
                         : "这次没能生成回答，请再试一次";
+                let cancelled = false;
                 if (error?.code === "BUSY") {
                     message =
                         outputLang === "en"
@@ -349,24 +421,70 @@ export const initializeSocket = (server: http.Server) => {
                         outputLang === "en"
                             ? "Too many requests, please try again later."
                             : "提问太频繁了，请稍后再试";
+                } else if (error?.code === "TIMEOUT") {
+                    message =
+                        outputLang === "en"
+                            ? "The model took too long to respond, please try again."
+                            : "模型响应超时了，请稍后重试";
+                } else if (error?.code === "CANCELLED") {
+                    cancelled = true;
+                    message =
+                        outputLang === "en"
+                            ? "Generation cancelled."
+                            : "已停止生成";
                 }
 
                 const componentId = typeof id === "string" ? id : undefined;
-                io.to(from).emit("codex", {
-                    type: "error",
-                    componentId,
-                    message,
-                });
+                if (cancelled) {
+                    io.to(from).emit("codex", {
+                        type: "cancelled",
+                        componentId,
+                    });
+                } else {
+                    io.to(from).emit("codex", {
+                        type: "error",
+                        componentId,
+                        message,
+                    });
+                }
                 io.to(from).emit("codex", {
                     type: "done",
                     componentId,
                 });
             } finally {
+                if (controller && controllerKey) {
+                    if (activeControllers.get(controllerKey) === controller) {
+                        activeControllers.delete(controllerKey);
+                    }
+                }
                 if (counted && uidKey) {
                     const left = (activeByUser.get(uidKey) || 1) - 1;
                     if (left <= 0) activeByUser.delete(uidKey);
                     else activeByUser.set(uidKey, left);
                     activeTotal = Math.max(0, activeTotal - 1);
+                }
+
+                /* 结构化用量日志：方便统计每轮耗时、调用次数与 token 消耗 */
+                if (counted) {
+                    console.log(
+                        JSON.stringify({
+                            evt: "generation",
+                            userId: socket.data.userId,
+                            componentId: id,
+                            type,
+                            ms: Date.now() - metrics.startedAt,
+                            calls: ctxRef ? ctxRef.calls : metrics.calls,
+                            promptTokens: ctxRef
+                                ? ctxRef.promptTokens
+                                : metrics.promptTokens,
+                            completionTokens: ctxRef
+                                ? ctxRef.completionTokens
+                                : metrics.completionTokens,
+                            truncated: ctxRef
+                                ? ctxRef.truncated
+                                : metrics.truncated,
+                        })
+                    );
                 }
             }
         });
@@ -1660,48 +1778,40 @@ const codexStreamReader = async (
         parser: (response: string) => any;
     },
     filler: (text: string, next: IParsedResponse) => IResponse
-) =>
-    new Promise<IResponse>(async (resolve, reject) => {
-        let resTxt = "";
-        
-        try {
-            // 使用新版本的 OpenAI API
-            const stream = await openai.chat.completions.create({
-                model: prompt.model,
-                messages: prompt.messages,
-                temperature: prompt.temperature,
-                stream: true,
-                stop: prompt.stop,
-                max_tokens: prompt.max_tokens,
-            });
+): Promise<IResponse> => {
+    let resTxt = "";
+    const ctx = generationContext.getStore();
 
-            // 使用异步迭代器处理流
-            for await (const chunk of stream) {
-                const content = chunk.choices[0]?.delta?.content || '';
-                
-                if (content) {
-                    resTxt += content;
-                    
-                    // 发送更新到客户端
-                    io.to(from).emit("codex", {
-                        type: "response",
-                        componentId,
-                        data: filler(resTxt, prompt.parser(resTxt)).mask(),
-                        from,
-                    });
-                }
-                
-                // 检查停止条件
-                if (prompt.stop.some(stop => resTxt.includes(stop))) {
-                    break;
-                }
-            }
-            
-            // 完成处理
-            resolve(filler(resTxt, prompt.parser(resTxt)));
-            
-        } catch (error: any) {
-            console.error("Stream error:", error);
-            reject(error);
+    const result = await streamCompletion(
+        prompt,
+        (text) => {
+            resTxt = text;
+            io.to(from).emit("codex", {
+                type: "response",
+                componentId,
+                data: filler(text, prompt.parser(text)).mask(),
+                from,
+            });
+        },
+        { signal: ctx?.controller.signal }
+    );
+
+    if (ctx) {
+        ctx.calls += 1;
+        ctx.promptTokens += result.promptTokens;
+        ctx.completionTokens += result.completionTokens;
+        if (result.finishReason === "length") {
+            ctx.truncated += 1;
+            console.warn(
+                JSON.stringify({
+                    evt: "truncated",
+                    userId: ctx.userId,
+                    componentId,
+                    chars: result.text.length,
+                })
+            );
         }
-    });
+    }
+
+    return filler(result.text || resTxt, prompt.parser(result.text || resTxt));
+};

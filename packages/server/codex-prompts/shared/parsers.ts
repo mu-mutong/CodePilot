@@ -19,6 +19,48 @@ export interface ParsedSection {
 const stripMarker = (line: string, marker: string) =>
     line.slice(line.indexOf(marker) + marker.length).trim();
 
+/**
+ * 模型偶尔不按标记输出（漏写 [answer]: / [explanation]: 等）。
+ * 这里收集正文里的普通行作为兜底，跳过标记行、代码块和逐行批注。
+ */
+const collectPlainText = (r: string) => {
+    const lines = stripPseudoBlock(r).split("\n");
+    const out: string[] = [];
+    let inBlock = false;
+
+    for (const raw of lines) {
+        const line = raw.trim();
+
+        if (
+            line.startsWith("[code]:") ||
+            line.startsWith("[annotated-code]:") ||
+            line.startsWith("[explained-original-code]:")
+        ) {
+            inBlock = true;
+            continue;
+        }
+        if (
+            line.startsWith("[end-code]") ||
+            line.startsWith("[end-annotated-code]") ||
+            line.startsWith("[end-explained-original-code]")
+        ) {
+            inBlock = false;
+            continue;
+        }
+        if (inBlock) continue;
+        if (!line || line.startsWith("[")) continue;
+        if (
+            line.includes(" // [modified-reason]:") ||
+            line.includes(" // [added-reason]:")
+        ) {
+            continue;
+        }
+        out.push(line);
+    }
+
+    return out.join("\n").trim();
+};
+
 export const sectionsParser = (r: string) => {
     const sections: ParsedSection[] = [];
     let current: ParsedSection | null = null;
@@ -204,6 +246,12 @@ export const genericParser = (r: string) => {
     if (pseudoBlock.pseudo) obj.pseudo = pseudoBlock.pseudo;
     if (pseudoBlock.pseudoTitle) obj.pseudoTitle = pseudoBlock.pseudoTitle;
 
+    /* 标记缺失兜底：把正文当作回答，至少别让界面一片空白 */
+    if (!obj.answer) {
+        const fallback = collectPlainText(r);
+        if (fallback) obj.answer = fallback.slice(0, 4000);
+    }
+
     return obj as IParsedAskQuestionResponse;
 };
 
@@ -302,6 +350,12 @@ export const explainCodeParser = (r: string) => {
     if (pseudoBlock.pseudo) obj.pseudo = pseudoBlock.pseudo;
     if (pseudoBlock.pseudoTitle) obj.pseudoTitle = pseudoBlock.pseudoTitle;
 
+    /* 标记缺失兜底：既没有 explanation 也没有 sections 时，用正文顶上 */
+    if (!obj.explanation && !(obj.sections && obj.sections.length > 0)) {
+        const fallback = collectPlainText(r);
+        if (fallback) obj.explanation = fallback.slice(0, 4000);
+    }
+
     return obj as IParsedExplainCodeResponse;
 };
 
@@ -373,6 +427,22 @@ export const diffFixedCodeParser = (txt: string) => {
     if (sample.codeTitle) obj.codeTitle = sample.codeTitle;
     if (pseudoBlock.pseudo) obj.pseudo = pseudoBlock.pseudo;
     if (pseudoBlock.pseudoTitle) obj.pseudoTitle = pseudoBlock.pseudoTitle;
+
+    /* 标记缺失兜底：诊断的第二段没按标记写时，至少把正文作为总述显示 */
+    if (!obj.explanation) {
+        const plain = collectPlainText(r);
+        const fromDiffBody = (obj.rawExplainedLines || "")
+            .split("\n")
+            .filter(
+                (line: string) =>
+                    !line.includes(" // [modified-reason]:") &&
+                    !line.includes(" // [added-reason]:")
+            )
+            .join("\n")
+            .trim();
+        const fallback = plain || fromDiffBody;
+        if (fallback) obj.explanation = fallback.slice(0, 4000);
+    }
 
     return obj as IParsedExplainedDiffCodeResponse;
 };
