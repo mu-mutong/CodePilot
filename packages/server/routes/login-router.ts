@@ -4,86 +4,287 @@ import passport from "passport";
 
 import { getUserData, UserModel } from "../models/user";
 import env from "../utils/env";
-import { COOKIE_OPTIONS, getRefreshToken, getToken, verifyUser } from "../utils/strategy";
+import {
+    bump,
+    limitByIp,
+    peek,
+    resetKey,
+} from "../utils/rate-limit";
+import {
+    COOKIE_OPTIONS,
+    getRefreshToken,
+    getToken,
+    verifyUser,
+} from "../utils/strategy";
 
 export const loginRouter = express.Router();
 
-loginRouter.post("/signup", (req, res, next) => {
-    // Verify that first name is not empty
-    if (!req.body.firstName) {
-        res.statusCode = 500;
-        res.send({
+const USERNAME_RE = /^[A-Za-z0-9_.-]{3,32}$/;
+const MAX_REFRESH_TOKENS_PER_USER = 5;
+
+/* 登录失败限制：同一用户名 15 分钟内最多 8 次失败；
+   同一 IP 15 分钟内最多 200 次登录请求（课堂同一出口 NAT 也够用） */
+const LOGIN_FAIL_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_FAIL_MAX = 8;
+const loginIpLimiter = limitByIp({
+    keyPrefix: "login-ip",
+    windowMs: 15 * 60 * 1000,
+    max: 200,
+});
+const signupIpLimiter = limitByIp({
+    keyPrefix: "signup-ip",
+    windowMs: 60 * 60 * 1000,
+    max: 30,
+    message: "注册过于频繁，请稍后再试",
+});
+const refreshIpLimiter = limitByIp({
+    keyPrefix: "refresh-ip",
+    windowMs: 15 * 60 * 1000,
+    max: 300,
+});
+
+const failKey = (ip: string, username: string) =>
+    `login-fail:${ip}:${username.toLowerCase()}`;
+
+const trimRefreshTokens = (user: any) => {
+    if (
+        Array.isArray(user.refreshToken) &&
+        user.refreshToken.length > MAX_REFRESH_TOKENS_PER_USER
+    ) {
+        user.refreshToken = user.refreshToken.slice(-MAX_REFRESH_TOKENS_PER_USER);
+    }
+};
+
+loginRouter.post("/signup", signupIpLimiter, (req, res) => {
+    const { username, password, firstName, lastName } = req.body || {};
+
+    const cleanUsername =
+        typeof username === "string" ? username.trim() : "";
+    const cleanFirst =
+        typeof firstName === "string" ? firstName.trim().slice(0, 50) : "";
+    const cleanLast =
+        typeof lastName === "string" ? lastName.trim().slice(0, 50) : "";
+
+    if (!USERNAME_RE.test(cleanUsername)) {
+        res.status(400).json({
+            success: false,
+            name: "UsernameError",
+            message: "用户名需为 3-32 位字母、数字、下划线、点或短横线",
+        });
+        return;
+    }
+    if (
+        typeof password !== "string" ||
+        password.length < 8 ||
+        password.length > 128
+    ) {
+        res.status(400).json({
+            success: false,
+            name: "PasswordError",
+            message: "密码长度需在 8-128 位之间",
+        });
+        return;
+    }
+    if (!cleanFirst) {
+        res.status(400).json({
+            success: false,
             name: "FirstNameError",
             message: "The first name is required",
         });
-    } else {
-        UserModel.register(
-            new UserModel({ username: req.body.username }),
-            req.body.password,
-            (err, user) => {
-                if (err) {
-                    res.statusCode = 500;
-                    res.send(err);
-                } else {
-                    user.firstName = req.body.firstName;
-                    user.lastName = req.body.lastName || "";
-
-                    const token = getToken({ _id: user._id });
-                    const refreshToken = getRefreshToken({ _id: user._id });
-
-                    user.refreshToken.push({ refreshToken });
-
-                    user.save((err: any, user: any) => {
-                        if (err) {
-                            res.statusCode = 500;
-                            res.send(err);
-                        } else {
-                            res.cookie(
-                                "refreshToken",
-                                refreshToken,
-                                COOKIE_OPTIONS
-                            );
-                            res.send({
-                                success: true,
-                                token,
-                                user: getUserData(user),
-                            });
-                        }
-                    });
-                }
-            }
-        );
+        return;
     }
+
+    UserModel.register(
+        new UserModel({ username: cleanUsername }),
+        password,
+        (err: any, user: any) => {
+            if (err || !user) {
+                /* 用户名重复或注册失败：不区分具体原因，避免枚举账号 */
+                res.status(409).json({
+                    success: false,
+                    name: "SignupError",
+                    message: "该用户名不可用，请更换后重试",
+                });
+                return;
+            }
+
+            user.firstName = cleanFirst;
+            user.lastName = cleanLast;
+
+            const token = getToken({ _id: user._id });
+            const refreshToken = getRefreshToken({ _id: user._id });
+            user.refreshToken.push({ refreshToken });
+            trimRefreshTokens(user);
+
+            user.save((err: any) => {
+                if (err) {
+                    res.status(500).json({
+                        success: false,
+                        message: "注册失败，请稍后再试",
+                    });
+                    return;
+                }
+                res.cookie("refreshToken", refreshToken, COOKIE_OPTIONS);
+                res.send({
+                    success: true,
+                    token,
+                    user: getUserData(user),
+                });
+            });
+        }
+    );
+});
+
+loginRouter.post("/login", loginIpLimiter, (req: any, res: any, next) => {
+    const { username, password } = req.body || {};
+
+    if (
+        typeof username !== "string" ||
+        typeof password !== "string" ||
+        !username.trim() ||
+        !password
+    ) {
+        res.status(400).json({
+            success: false,
+            message: "请输入用户名和密码",
+        });
+        return;
+    }
+
+    const cleanUsername = username.trim().slice(0, 64);
+    const ip = req.ip || req.socket?.remoteAddress || "unknown";
+    const key = failKey(ip, cleanUsername);
+
+    const gate = peek(key, LOGIN_FAIL_MAX);
+    if (!gate.allowed) {
+        res.setHeader("Retry-After", String(gate.retryAfter));
+        res.status(429).json({
+            success: false,
+            message: "尝试次数过多，请稍后再试",
+            retryAfter: gate.retryAfter,
+        });
+        return;
+    }
+
+    passport.authenticate("local", (err: any, user: any) => {
+        if (err) return next(err);
+
+        if (!user) {
+            bump(key, LOGIN_FAIL_WINDOW_MS);
+            res.status(401).json({
+                success: false,
+                message: "用户名或密码错误",
+            });
+            return;
+        }
+
+        resetKey(key);
+
+        const token = getToken({ _id: user._id });
+        const refreshToken = getRefreshToken({ _id: user._id });
+
+        user.refreshToken.push({ refreshToken });
+        trimRefreshTokens(user);
+        user.save((err: any) => {
+            if (err) {
+                res.status(500).json({
+                    success: false,
+                    message: "登录失败，请稍后再试",
+                });
+                return;
+            }
+            res.cookie("refreshToken", refreshToken, COOKIE_OPTIONS);
+            res.send({
+                success: true,
+                token,
+                user: getUserData(user),
+            });
+        });
+    })(req, res, next);
 });
 
 loginRouter.post(
-    "/login",
-    passport.authenticate("local"),
+    "/refreshToken",
+    refreshIpLimiter,
     (req: any, res: any, next) => {
-        console.log(
-            "login success",
-        );
-        const token = getToken({ _id: req.user._id });
-        const refreshToken = getRefreshToken({ _id: req.user._id });
-        UserModel.findById(req.user._id).then(
+        const { signedCookies = {} } = req;
+        const { refreshToken } = signedCookies;
+
+        if (!refreshToken) {
+            res.status(401).json({
+                success: false,
+                message: "refreshToken not found",
+            });
+            return;
+        }
+
+        let payload: jwt.JwtPayload;
+        try {
+            payload = jwt.verify(
+                refreshToken,
+                env.REFRESH_TOKEN_SECRET
+            ) as jwt.JwtPayload;
+        } catch (err) {
+            res.clearCookie("refreshToken", COOKIE_OPTIONS);
+            res.status(401).json({
+                success: false,
+                message: "refreshToken invalid",
+            });
+            return;
+        }
+
+        const userId = payload?._id;
+        if (!userId) {
+            res.status(401).json({
+                success: false,
+                message: "refreshToken invalid",
+            });
+            return;
+        }
+
+        UserModel.findById(userId).then(
             (user: any) => {
-                user.refreshToken.push({ refreshToken });
-                user.save((err: any, user: any) => {
+                if (!user) {
+                    res.status(401).json({
+                        success: false,
+                        message: "user not found",
+                    });
+                    return;
+                }
+
+                /* 刷新令牌轮换：用过的旧令牌立刻失效 */
+                const tokenIndex = user.refreshToken.findIndex(
+                    (item: any) => item.refreshToken === refreshToken
+                );
+                if (tokenIndex === -1) {
+                    res.status(401).json({
+                        success: false,
+                        message: "tokenIndex === -1",
+                    });
+                    return;
+                }
+
+                const token = getToken({ _id: userId });
+                const newRefreshToken = getRefreshToken({ _id: userId });
+                user.refreshToken[tokenIndex] = {
+                    refreshToken: newRefreshToken,
+                };
+                trimRefreshTokens(user);
+
+                user.save((err: any) => {
                     if (err) {
-                        res.statusCode = 500;
-                        res.send(err);
-                    } else {
-                        res.cookie(
-                            "refreshToken",
-                            refreshToken,
-                            COOKIE_OPTIONS
-                        );
-                        res.send({
-                            success: true,
-                            token,
-                            user: getUserData(user),
+                        res.status(500).json({
+                            success: false,
+                            message: "refresh failed",
                         });
+                        return;
                     }
+                    res.cookie("refreshToken", newRefreshToken, COOKIE_OPTIONS);
+                    res.send({
+                        success: true,
+                        token,
+                        user: getUserData(user),
+                    });
                 });
             },
             (err) => next(err)
@@ -91,120 +292,39 @@ loginRouter.post(
     }
 );
 
-loginRouter.post("/refreshToken", (req: any, res: any, next) => {
-    const { signedCookies = {} } = req;
-    const { refreshToken } = signedCookies;
-    console.log(
-        "refreshToken called",
-    );
-    if (refreshToken) {
-        console.log(
-            "refreshToken found",
-        );
-        const payload = jwt.verify(
-            refreshToken,
-            env.REFRESH_TOKEN_SECRET
-        ) as jwt.JwtPayload;
-        const userId = payload._id;
-        UserModel.findById(userId).then(
-            (user: any) => {
-                if (user) {
-                    console.log(
-                        "refreshToken found in user",
-                    );
-                    // Find the refresh token against the user record in database
-                    const tokenIndex = user.refreshToken.findIndex(
-                        (item: any) => item.refreshToken === refreshToken
-                    );
-
-                    if (tokenIndex === -1) {
-                        res.statusCode = 401;
-                        res.send("tokenIndex === -1");
-                        console.log(
-                            "tokenIndex === -1",
-                        );
-                    } else {
-                        const token = getToken({ _id: userId });
-                        // If the refresh token exists, then create new one and replace it.
-                        const newRefreshToken = getRefreshToken({
-                            _id: userId,
-                        });
-                        user.refreshToken[tokenIndex] = {
-                            refreshToken: newRefreshToken,
-                        };
-                        user.save((err: any, user: any) => {
-                            if (err) {
-                                res.statusCode = 500;
-                                res.send(err);
-                                res.json({
-                                    type: "err",
-                                });
-                                console.log(
-                                    "refreshToken save err",
-                                );               
-                            } else {
-                                res.cookie(
-                                    "refreshToken",
-                                    newRefreshToken,
-                                    COOKIE_OPTIONS
-                                );
-                                res.send({
-                                    success: true,
-                                    token,
-                                    user: getUserData(user),
-                                });
-                                console.log(
-                                    "refreshToken success",
-                                );               
-                            }
-                        });
-                    }
-                } else {
-                    res.statusCode = 401;
-                    res.send("user not found");
-                }
-            },
-            (err) => next(err)
-        );
-    } else {
-        res.statusCode = 401;
-        res.send("refreshToken not found");
-        console.log(
-            "refreshToken not found",
-        );
-    }
-});
-
 loginRouter.get("/logout", verifyUser, (req: any, res: any, next) => {
     const { signedCookies = {} } = req;
     const { refreshToken } = signedCookies;
+    const userId = req.user?._id;
 
-    UserModel.findById(req.user._id).then(
+    UserModel.findById(userId).then(
         (user: any) => {
+            if (!user) {
+                res.clearCookie("refreshToken", COOKIE_OPTIONS);
+                res.json({ success: true });
+                return;
+            }
             const tokenIndex = user.refreshToken.findIndex(
                 (item: any) => item.refreshToken === refreshToken
             );
 
             if (tokenIndex !== -1) {
-                user.refreshToken
-                    .id(user.refreshToken[tokenIndex]._id)
-                    .remove();
+                user.refreshToken.splice(tokenIndex, 1);
             }
 
-            user.save((err: any, user: any) => {
+            user.save((err: any) => {
                 if (err) {
-                    res.statusCode = 500;
-                    res.send(err);
-                } else {
-                    res.clearCookie("refreshToken", COOKIE_OPTIONS);
-                    res.send({ success: true });
+                    res.status(500).json({ success: false });
+                    return;
                 }
+                res.clearCookie("refreshToken", COOKIE_OPTIONS);
+                res.json({ success: true });
             });
         },
         (err) => next(err)
     );
 });
 
-loginRouter.get("/me", verifyUser, (req: any, res, next) => {
-    res.send({ user: req.user });
+loginRouter.get("/me", verifyUser, (req: any, res) => {
+    res.send({ user: getUserData(req.user) });
 });

@@ -1,3 +1,5 @@
+import crypto from "crypto";
+
 import { CookieOptions } from "express";
 import jwt from "jsonwebtoken";
 import passport from "passport";
@@ -68,13 +70,11 @@ export const requireAdmin = (req: any, res: any, next: any) => {
 };
 
 export const getRefreshToken = (user: any) => {
-    console.log(
-        "getRefreshToken called",
-    );   
-    const refreshToken = jwt.sign(user, env.REFRESH_TOKEN_SECRET, {
+    /* 加 jti：同一秒内多次登录/注册也能拿到互不相同的刷新令牌，
+       否则轮换时会把"另一个相同的令牌"留在数组里，旧令牌还能继续用 */
+    return jwt.sign({ ...user, jti: crypto.randomUUID() }, env.REFRESH_TOKEN_SECRET, {
         expiresIn: parseInt(env.REFRESH_TOKEN_EXPIRY),
     });
-    return refreshToken;
 };
 
 export const COOKIE_OPTIONS: CookieOptions = {

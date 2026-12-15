@@ -31,7 +31,6 @@ export const getUserData = (user: IUser) => {
         firstName: user.firstName,
         lastName: user.lastName,
         role: user.role,
-        responses: user.responses,
         canUseToolbox: user.canUseToolbox,
     };
 };

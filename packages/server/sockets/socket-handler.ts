@@ -46,8 +46,21 @@ import { IUser, UserModel } from "../models/user";
 import { openai } from "../utils/codex";
 import env from "../utils/env";
 import { CODEX_TYPES, ownsResponse } from "../utils/ownership";
+import { consume } from "../utils/rate-limit";
 
 const ALLOWED_CODEX_TYPES = new Set<string>(CODEX_TYPES);
+
+/* 并发与频率配额：单用户最多同时 2 轮生成，全站最多 25 轮同时生成；
+   单用户 5 分钟内最多发起 30 轮，防止误触发或刷接口烧额度 */
+const MAX_ACTIVE_PER_USER = 2;
+const MAX_ACTIVE_TOTAL = 25;
+const MAX_GENERATIONS_PER_WINDOW = 30;
+const GENERATION_WINDOW_MS = 5 * 60 * 1000;
+const MAX_QUESTION_LENGTH = 2000;
+const MAX_CODE_LENGTH = 20000;
+const MAX_PAYLOAD_LENGTH = 200 * 1024;
+const activeByUser = new Map<string, number>();
+let activeTotal = 0;
 
 export let io: Server;
 
@@ -57,6 +70,7 @@ export const initializeSocket = (server: http.Server) => {
             origin: env.WHITELISTED_DOMAINS.split(",").map((d) => d.trim()),
             credentials: true,
         },
+        maxHttpBufferSize: 256 * 1024,
     });
 
     io.use((socket: Socket, next) => {
@@ -102,12 +116,46 @@ export const initializeSocket = (server: http.Server) => {
                 lang !== undefined ? lang : data?.lang
             );
 
+            let uidKey = "";
+            let counted = false;
+
             try {
                 if (!ALLOWED_CODEX_TYPES.has(type)) {
                     throw new Error("unsupported codex type");
                 }
-                if (typeof id !== "string" || !id.trim()) {
+                if (typeof id !== "string" || !id.trim() || id.length > 64) {
                     throw new Error("missing component id");
+                }
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new Error("invalid payload data");
+                }
+                if (
+                    typeof payload === "object" &&
+                    JSON.stringify(payload).length > MAX_PAYLOAD_LENGTH
+                ) {
+                    throw new Error("payload too large");
+                }
+                if (
+                    data.question !== undefined &&
+                    (typeof data.question !== "string" ||
+                        data.question.length > MAX_QUESTION_LENGTH)
+                ) {
+                    throw new Error("invalid question");
+                }
+                if (
+                    data.code !== undefined &&
+                    (typeof data.code !== "string" ||
+                        data.code.length > MAX_CODE_LENGTH)
+                ) {
+                    throw new Error("invalid code");
+                }
+                for (const refKey of ["mainId", "parentId"]) {
+                    if (
+                        data[refKey] !== undefined &&
+                        typeof data[refKey] !== "string"
+                    ) {
+                        throw new Error(`invalid ${refKey}`);
+                    }
                 }
 
                 /* 每次事件重新取用户文档，避免把上一次 save 的旧状态写回去 */
@@ -125,6 +173,30 @@ export const initializeSocket = (server: http.Server) => {
                 if (!(await ownsResponse(user._id, ownedId))) {
                     throw new Error("response not owned by user");
                 }
+
+                uidKey = String(user._id);
+                if (
+                    (activeByUser.get(uidKey) || 0) >= MAX_ACTIVE_PER_USER ||
+                    activeTotal >= MAX_ACTIVE_TOTAL
+                ) {
+                    const busy: any = new Error("too many concurrent generations");
+                    busy.code = "BUSY";
+                    throw busy;
+                }
+                const quota = consume(
+                    `gen:${uidKey}`,
+                    GENERATION_WINDOW_MS,
+                    MAX_GENERATIONS_PER_WINDOW
+                );
+                if (!quota.allowed) {
+                    const limited: any = new Error("generation rate limited");
+                    limited.code = "RATE_LIMIT";
+                    throw limited;
+                }
+
+                activeByUser.set(uidKey, (activeByUser.get(uidKey) || 0) + 1);
+                activeTotal += 1;
+                counted = true;
 
                         /* 提问护栏：判断这句话是「课程内 / 普通跑题 / 敏感话题」。
                            分类与留痕都放在后台跑，回答照常生成，不增加等待时间。
@@ -263,19 +335,39 @@ export const initializeSocket = (server: http.Server) => {
                     error?.message || error
                 );
 
+                let message =
+                    outputLang === "en"
+                        ? "This answer could not be generated, please try again."
+                        : "这次没能生成回答，请再试一次";
+                if (error?.code === "BUSY") {
+                    message =
+                        outputLang === "en"
+                            ? "Another answer is still being generated, please wait a moment."
+                            : "当前还有回答在生成，请稍后再试";
+                } else if (error?.code === "RATE_LIMIT") {
+                    message =
+                        outputLang === "en"
+                            ? "Too many requests, please try again later."
+                            : "提问太频繁了，请稍后再试";
+                }
+
                 const componentId = typeof id === "string" ? id : undefined;
                 io.to(from).emit("codex", {
                     type: "error",
                     componentId,
-                    message:
-                        outputLang === "en"
-                            ? "This answer could not be generated, please try again."
-                            : "这次没能生成回答，请再试一次",
+                    message,
                 });
                 io.to(from).emit("codex", {
                     type: "done",
                     componentId,
                 });
+            } finally {
+                if (counted && uidKey) {
+                    const left = (activeByUser.get(uidKey) || 1) - 1;
+                    if (left <= 0) activeByUser.delete(uidKey);
+                    else activeByUser.set(uidKey, left);
+                    activeTotal = Math.max(0, activeTotal - 1);
+                }
             }
         });
     });

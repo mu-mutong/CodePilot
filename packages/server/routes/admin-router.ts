@@ -14,7 +14,18 @@ adminRouter.post("/update-user-role", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
-        const { userId, role } = req.body;
+        const { userId, role } = req.body || {};
+
+        if (
+            typeof userId !== "string" ||
+            !["admin", "user", "student"].includes(role)
+        ) {
+            res.status(400).json({
+                success: false,
+                message: "invalid userId or role",
+            });
+            return;
+        }
 
         const updatedUser = await UserModel.findByIdAndUpdate(userId, {
             role,
@@ -85,7 +96,11 @@ adminRouter.get(
     "/recent-responses/:limit",
     async (req, res, next) => {
         const user = req.user as IUser;
-        const limit = parseInt(req.params.limit);
+        /* 限制在 1-200，避免一次拉全库或 NaN 导致查询异常 */
+        const limit = Math.min(
+            200,
+            Math.max(1, parseInt(req.params.limit, 10) || 20)
+        );
 
         if (user.role === "admin") {
             const responses = await ResponseModel.find({})
