@@ -1676,3 +1676,203 @@ td code {
         font-size: 11px;
     }
 }
+
+/* 星级评分用按钮实现，保留原来的星形外观 */
+.star-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 0;
+    margin: 0;
+    font: inherit;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.star-btn:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+/* 键盘操作时的可见焦点 */
+.round-head:focus-visible,
+.history-item:focus-visible,
+.tool-option:focus-visible,
+.example-chip:focus-visible,
+.follow-question-item:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+}
+
+/* 移动端适配：小屏上左栏和主面板纵向排列，按钮与卡片不挤在一起 */
+@media (max-width: 860px) {
+    .navbar {
+        top: 8px;
+        width: 94%;
+        padding: 0 14px;
+        height: auto;
+        min-height: var(--nav-height);
+        gap: 8px;
+    }
+
+    .nav-brand {
+        font-size: 17px;
+        gap: 8px;
+    }
+
+    .nav-brand-icon {
+        width: 30px;
+        height: 30px;
+    }
+
+    .nav-user {
+        gap: 8px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        font-size: 12px;
+    }
+
+    .user-avatar {
+        width: 32px;
+        height: 32px;
+    }
+
+    .dashboard-container {
+        flex-direction: column;
+        width: 94%;
+        padding-top: 96px;
+        gap: 16px;
+    }
+
+    .left-panel {
+        width: 100%;
+        gap: 14px;
+    }
+
+    .main-panel {
+        width: 100%;
+    }
+
+    .editor-card .card-header {
+        padding: 12px 14px;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .chat-input-area {
+        padding: 14px;
+    }
+
+    .chat-input-area > div:last-child {
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    .chat-input-area .btn.btn-primary {
+        flex: 1 1 auto;
+        min-height: 42px;
+    }
+
+    .btn-chip {
+        padding: 8px 13px;
+    }
+
+    .thread-bar {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 0;
+    }
+
+    .thread-search {
+        flex-basis: 100%;
+        max-width: none;
+        width: 100%;
+        order: 3;
+    }
+
+    .thread-actions {
+        width: 100%;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+    }
+
+    .round-head {
+        flex-wrap: wrap;
+        padding: 10px 12px;
+        gap: 6px;
+    }
+
+    .round-q {
+        flex: 1 1 calc(100% - 90px);
+    }
+
+    .round-tools {
+        margin-left: 0;
+        order: 2;
+    }
+
+    .round-toggle {
+        order: 3;
+        margin-left: auto;
+    }
+
+    .round-body {
+        padding: 12px;
+    }
+
+    .round-body .surface-card,
+    .response-message {
+        padding: 14px 13px;
+    }
+
+    .sample-head,
+    .pseudo-head,
+    .round-code-head {
+        flex-wrap: wrap;
+    }
+
+    .round-code-body,
+    .code-block {
+        font-size: 12.5px;
+        overflow-x: auto;
+    }
+
+    .user-bubble p,
+    .answer-lead,
+    .tips-content {
+        font-size: 13.5px;
+    }
+
+    .inline-composer {
+        padding: 12px;
+    }
+
+    .inline-actions {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .code-actions {
+        margin-left: 0;
+    }
+}
+
+@media (max-width: 480px) {
+    .dashboard-container {
+        padding-top: 120px;
+    }
+
+    .round-head {
+        align-items: flex-start;
+    }
+
+    .round-no {
+        padding: 2px 8px;
+    }
+
+    .rating-row {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+}

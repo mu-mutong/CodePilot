@@ -46,13 +46,18 @@ export const StarRating = ({
             <span className="rating-label">{label}</span>
             <div className="rating-stars">
                 {[1, 2, 3, 4, 5].map((star) => (
-                    <span
+                    <button
+                        type="button"
                         key={star}
-                        className={"star" + (star <= value ? " on" : "")}
+                        className={
+                            "star star-btn" + (star <= value ? " on" : "")
+                        }
+                        aria-label={t("rating.starLabel", { n: star })}
+                        aria-pressed={star <= value}
                         onClick={() => onRate(star)}
                     >
                         ★
-                    </span>
+                    </button>
                 ))}
             </div>
             {value > 0 ? (
@@ -287,6 +292,7 @@ export const CommentBox = ({
         <div className="comment-row">
             <input
                 className="comment-input"
+                aria-label={t("comment.placeholder")}
                 value={value}
                 maxLength={200}
                 placeholder={done ? t("comment.donePlaceholder") : t("comment.placeholder")}
@@ -354,6 +360,7 @@ export const InlineComposer = ({
             <textarea
                 className="inline-textarea"
                 id={id}
+                aria-label={t("inline.label")}
                 rows={2}
                 placeholder={placeholder}
                 value={value}

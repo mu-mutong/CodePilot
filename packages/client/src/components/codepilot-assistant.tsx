@@ -1351,6 +1351,8 @@ export const CodePilotAssistant = () => {
                                 <div
                                     className="follow-question-item"
                                     key={i}
+                                    role="button"
+                                    tabIndex={0}
                                     onClick={() => {
                                         setDrafts((prev) => ({
                                             ...prev,
@@ -1360,6 +1362,22 @@ export const CodePilotAssistant = () => {
                                             `inline-${gid}`
                                         ) as HTMLTextAreaElement | null;
                                         if (box) box.focus();
+                                    }}
+                                    onKeyDown={(event) => {
+                                        if (
+                                            event.key === "Enter" ||
+                                            event.key === " "
+                                        ) {
+                                            event.preventDefault();
+                                            setDrafts((prev) => ({
+                                                ...prev,
+                                                [gid]: s.replace(/`/g, ""),
+                                            }));
+                                            const box = document.getElementById(
+                                                `inline-${gid}`
+                                            ) as HTMLTextAreaElement | null;
+                                            if (box) box.focus();
+                                        }
                                     }}
                                     dangerouslySetInnerHTML={{
                                         __html: inlineHtml(s),
@@ -1475,7 +1493,21 @@ export const CodePilotAssistant = () => {
                                     (active === entry ? " active" : "")
                                 }
                                 id={`tool-${entry}`}
+                                role="button"
+                                tabIndex={0}
+                                aria-current={
+                                    active === entry ? "true" : undefined
+                                }
                                 onClick={() => setActive(entry)}
+                                onKeyDown={(event) => {
+                                    if (
+                                        event.key === "Enter" ||
+                                        event.key === " "
+                                    ) {
+                                        event.preventDefault();
+                                        setActive(entry);
+                                    }
+                                }}
                             >
                                 <svg
                                     className="icon"
@@ -1544,7 +1576,18 @@ export const CodePilotAssistant = () => {
                                 <div
                                     className="history-item"
                                     key={item.entry + ":" + item.id}
+                                    role="button"
+                                    tabIndex={0}
                                     onClick={() => openFromHistory(item)}
+                                    onKeyDown={(event) => {
+                                        if (
+                                            event.key === "Enter" ||
+                                            event.key === " "
+                                        ) {
+                                            event.preventDefault();
+                                            openFromHistory(item);
+                                        }
+                                    }}
                                     title={item.question}
                                     style={{
                                         fontSize: 13,
@@ -1651,6 +1694,7 @@ export const CodePilotAssistant = () => {
                                                 </div>
                                                 <textarea
                                                     className="code-textarea"
+                                                    aria-label={t("top.editCode")}
                                                     spellCheck={false}
                                                     value={codes[entry]}
                                                     onChange={(e) =>
@@ -1683,12 +1727,29 @@ export const CodePilotAssistant = () => {
                                         <div className="example-row">
                                             <div
                                                 className="example-chip"
+                                                role="button"
+                                                tabIndex={0}
                                                 onClick={() => {
                                                     setActive("ask");
                                                     setInputs((prev) => ({
                                                         ...prev,
                                                         ask: t("top.chipReturnAsk"),
                                                     }));
+                                                }}
+                                                onKeyDown={(event) => {
+                                                    if (
+                                                        event.key === "Enter" ||
+                                                        event.key === " "
+                                                    ) {
+                                                        event.preventDefault();
+                                                        setActive("ask");
+                                                        setInputs((prev) => ({
+                                                            ...prev,
+                                                            ask: t(
+                                                                "top.chipReturnAsk"
+                                                            ),
+                                                        }));
+                                                    }
                                                 }}
                                                 dangerouslySetInnerHTML={{
                                                     __html: inlineHtml(
@@ -1698,12 +1759,29 @@ export const CodePilotAssistant = () => {
                                             />
                                             <div
                                                 className="example-chip"
+                                                role="button"
+                                                tabIndex={0}
                                                 onClick={() => {
                                                     setActive("ask");
                                                     setInputs((prev) => ({
                                                         ...prev,
                                                         ask: t("top.chipSystemAsk"),
                                                     }));
+                                                }}
+                                                onKeyDown={(event) => {
+                                                    if (
+                                                        event.key === "Enter" ||
+                                                        event.key === " "
+                                                    ) {
+                                                        event.preventDefault();
+                                                        setActive("ask");
+                                                        setInputs((prev) => ({
+                                                            ...prev,
+                                                            ask: t(
+                                                                "top.chipSystemAsk"
+                                                            ),
+                                                        }));
+                                                    }
                                                 }}
                                             >
                                                 {t("top.chipSystem")}
@@ -1725,6 +1803,7 @@ export const CodePilotAssistant = () => {
 
                                     <textarea
                                         className="chat-textarea"
+                                        aria-label={ENTRY_META[entry].placeholder}
                                         id={`${entry}-input`}
                                         placeholder={ENTRY_META[entry].placeholder}
                                         value={inputs[entry]}
@@ -1919,9 +1998,21 @@ export const CodePilotAssistant = () => {
                                         >
                                             <div
                                                 className="round-head"
+                                                role="button"
+                                                tabIndex={0}
+                                                aria-expanded={!foldedNow}
                                                 onClick={() =>
                                                     toggleRound(group.id)
                                                 }
+                                                onKeyDown={(event) => {
+                                                    if (
+                                                        event.key === "Enter" ||
+                                                        event.key === " "
+                                                    ) {
+                                                        event.preventDefault();
+                                                        toggleRound(group.id);
+                                                    }
+                                                }}
                                             >
                                                 <span className="round-no">
                                                     {t("thread.groupNo", {
@@ -2062,7 +2153,13 @@ export const CodePilotAssistant = () => {
                 </div>
             </div>
 
-            <div className={"cp-toast" + (toast ? " show" : "")}>{toast}</div>
+            <div
+                className={"cp-toast" + (toast ? " show" : "")}
+                role="status"
+                aria-live="polite"
+            >
+                {toast}
+            </div>
         </>
     );
 };

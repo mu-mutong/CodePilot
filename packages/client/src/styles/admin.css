@@ -378,3 +378,29 @@
         grid-template-columns: minmax(80px, 1fr) 1.5fr auto;
     }
 }
+
+@media (max-width: 640px) {
+    .dash-root {
+        padding: 18px 12px 40px;
+    }
+    .dash-title {
+        font-size: 20px;
+    }
+    .dash-head-actions {
+        width: 100%;
+    }
+    .dash-kpi {
+        padding: 12px 14px;
+    }
+    .dash-kpi strong {
+        font-size: 23px;
+    }
+    .dash-bucket {
+        grid-template-columns: minmax(90px, 1fr) 40px 1.2fr;
+        font-size: 12.5px;
+    }
+    .dash-alert-user {
+        margin-left: 0;
+        width: 100%;
+    }
+}

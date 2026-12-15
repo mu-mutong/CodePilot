@@ -156,6 +156,7 @@ const zh: Dictionary = {
             "这里只给位置、类型和方向，不生成改好的完整代码。把这几处改过来、再跑一次，是你自己的练习；如果改完还有问题，把新的现象再提交一次即可。",
     },
     rating: {
+        starLabel: "{n} 星",
         ask: "这个回答对你有帮助吗？",
         read: "这个解释对你有帮助吗？",
         diag: "这次诊断对你有帮助吗？",
@@ -361,6 +362,7 @@ const en: Dictionary = {
             "This only gives the location, the error type and the direction — not the finished code. Fixing these spots and running it again is your practice; if something still goes wrong, submit the new symptom and we will look again.",
     },
     rating: {
+        starLabel: "{n} star",
         ask: "Was this answer helpful?",
         read: "Was this explanation helpful?",
         diag: "Was this diagnosis helpful?",
