@@ -556,6 +556,8 @@ async function explainCode(
                 ? { question: question.trim() }
                 : {}),
             code: formattedCode,
+            /* 学生提交的原始代码（含注释、原缩进）：历史里要看到当初问的是哪段代码 */
+            ...((code || "").trim() ? { originalCode: (code || "").trim() } : {}),
             lang,
             response: res.mask(),
             raw: mainPrompt.raw(res.raw || ""),
@@ -964,6 +966,7 @@ async function fixCode(
             ...response.data,
             question,
             code,
+            ...((code || "").trim() ? { originalCode: (code || "").trim() } : {}),
             ...(parentId ? { parentId } : {}),
             lang,
             response: res.mask(),

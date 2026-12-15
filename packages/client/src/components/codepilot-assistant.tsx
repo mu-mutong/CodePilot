@@ -688,6 +688,62 @@ const PseudoCard = ({ title, code }: { title?: string; code: string }) => {
     );
 };
 
+/* ---------------------------- 提问时的代码 ----------------------------
+ * 这一轮问的是哪段代码：历史还原和实时对话都挂在卡片上方，默认展开，
+ * 长代码在框内滚动，也可以收起。行号与诊断命中的行高亮沿用代码区样式。
+ */
+const RoundCode = ({
+    code,
+    hits,
+}: {
+    code: string;
+    hits?: Set<string>;
+}) => {
+    const { t } = useLang();
+    const [open, setOpen] = useState(true);
+    const text = (code || "").replace(/\s+$/, "");
+    if (!text.trim()) return null;
+    const lineCount = text.split("\n").length;
+
+    const toggle = () => setOpen((value) => !value);
+
+    return (
+        <div className={"round-code" + (open ? " is-open" : "")}>
+            <div
+                className="round-code-head"
+                role="button"
+                tabIndex={0}
+                onClick={toggle}
+                onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        toggle();
+                    }
+                }}
+            >
+                <span className="round-code-tag">{t("round.codeTag")}</span>
+                <span className="round-code-lines">
+                    {t("round.codeLines", {
+                        n: lineCount,
+                        s: lineCount === 1 ? "" : "s",
+                    })}
+                </span>
+                <span className="round-code-toggle">
+                    {open ? t("round.codeFold") : t("round.codeExpand")}
+                </span>
+            </div>
+            {open && (
+                <div
+                    className="round-code-body"
+                    dangerouslySetInnerHTML={{
+                        __html: highlightCode(text, hits),
+                    }}
+                />
+            )}
+        </div>
+    );
+};
+
 /* ---------------------------- 评分下的文字评价 ----------------------------
  * 给一次留下自己那句话的机会：不计星、不必长，提交后不再改。
  */
@@ -954,7 +1010,12 @@ export const CodePilotAssistant = () => {
                             standalone: entry === "diag" && !!parentId,
                             entry,
                             question,
-                            code: typeof it.code === "string" ? it.code : undefined,
+                            /* 优先用学生当时提交的原始代码，老记录退回格式化后的 code */
+                            code:
+                                (typeof it.originalCode === "string" &&
+                                    it.originalCode.trim()) ||
+                                (typeof it.code === "string" && it.code.trim()) ||
+                                undefined,
                             time: it.time ? new Date(it.time).getTime() : 0,
                             stream: false,
                             finished: true,
@@ -1838,6 +1899,26 @@ export const CodePilotAssistant = () => {
                         }}
                     />
                 </div>
+
+                {kind === "main" &&
+                    (round.entry === "read" || round.entry === "diag") &&
+                    round.code &&
+                    round.code.trim() && (
+                        <RoundCode
+                            code={round.code}
+                            hits={
+                                round.entry === "diag"
+                                    ? new Set(
+                                          (round.lines || [])
+                                              .map((line) =>
+                                                  (line.code || "").trim()
+                                              )
+                                              .filter(Boolean)
+                                      )
+                                    : undefined
+                            }
+                        />
+                    )}
 
                 <div
                     className="response-message surface-card animate-fade-in"

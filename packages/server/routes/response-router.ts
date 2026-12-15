@@ -171,6 +171,11 @@ responseRouter.get("/latest", verifyUser, async (req, res, next) => {
                 type: r.type,
                 question: typeof r?.data?.question === "string" ? r.data.question : "",
                 code: typeof r?.data?.code === "string" ? r.data.code : "",
+                /* 学生提交时的原始代码（老记录没有就退回格式化后的 code） */
+                originalCode:
+                    typeof r?.data?.originalCode === "string"
+                        ? r.data.originalCode
+                        : "",
                 parentId: r?.data?.parentId || null,
                 lang: r?.data?.lang || null,
                 response: slimResponse(r?.data?.response),

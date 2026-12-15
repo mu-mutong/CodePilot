@@ -99,6 +99,10 @@ const zh: Dictionary = {
         followTag: "追问 {n}",
         loading: "正在生成回答…",
         empty: "这次没有拿到回答，请再试一次。",
+        codeTag: "提问时的代码",
+        codeLines: "共 {n} 行",
+        codeExpand: "展开代码",
+        codeFold: "收起代码",
     },
     top: {
         editCode: "编辑代码",
@@ -279,6 +283,10 @@ const en: Dictionary = {
         followTag: "Follow-up {n}",
         loading: "Generating the answer…",
         empty: "No answer came back this time — please try again.",
+        codeTag: "Code you asked about",
+        codeLines: "{n} line{s}",
+        codeExpand: "Show code",
+        codeFold: "Hide code",
     },
     top: {
         editCode: "Edit code",
