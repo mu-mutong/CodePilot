@@ -4,7 +4,7 @@ import {
     IParsedExplainedDiffCodeResponse,
     IParsedFixedCodeResponse,
     IParsedPseudoCodeResponse,
-} from "../../sockets/socket-handler";
+} from "../../sockets/codex-types";
 import { getManPage } from "../static-man-pages";
 
 /* 回答正文的分段结构：与论文原型 demo 的「分块看 / 你问的这一行 / 问题一 · 第 7 行」一致。
