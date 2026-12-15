@@ -20,6 +20,15 @@
 
 三个入口的回答都支持**卡内追问**：追问与主问题收在同一个折叠窗口里，只有顶部重新提问才会开新一轮。
 
+### 交互与历史
+
+- 生成过程中可以点「停止生成」（会中止后端模型请求）；失败或停止的那一轮可以点「重试一下」，用同样的提问和代码重新发起
+- 代码卡片、伪代码卡片、提问时的代码都支持一键**复制**；代码理解 / 错误诊断里的「用法小样例」可以直接**填入编辑器**
+- 代码编辑使用按需加载的轻量 **CodeMirror**（C 语法高亮、行号、括号匹配），首屏不加载编辑器包
+- 历史记录支持**关键词搜索**（问题、回答、代码、逐行说明都能命中）、**加载更早的记录**（游标分页）、每轮**导出 Markdown**、每轮**删除**（连同该轮追问）
+- 管理员登录后右上角进入**教学看板**（`/dashboard`）：活跃用户、回答类型分布、评分汇总、敏感提问预警处理与 CSV 导出
+- 键盘可达（Enter / 空格可展开轮次、切换入口、填写推荐追问，星级评分是按钮）并做了移动端响应式适配
+
 ### 界面语言（中文 / English）
 
 登录页和登录后的主界面都带 `中文 | EN` 切换，两处共用同一个状态：
@@ -100,6 +109,8 @@ Socket.IO handler（Express）
 | 数据库 | MongoDB（Mongoose） |
 | 大模型 | OpenAI Node SDK，`baseURL` 指向 DeepSeek，模型 `deepseek-chat` |
 | 代码格式化 | clang-format（不可用时自动降级） |
+| 代码编辑器 | CodeMirror 6（按需加载，C 语法高亮 / 行号） |
+| 测试 | Node 内置 `node:test` + ts-node（不依赖额外测试框架） |
 | 界面语言 | 自建 i18n（`src/i18n`，字典 + Context），不引第三方库 |
 | 工程 | Lerna + npm workspaces（monorepo，锁文件为 `package-lock.json`） |
 
@@ -172,7 +183,7 @@ cp packages/client/.env.example packages/client/.env
 
 | 文件 | 必须确认的项 | 缺失时的表现 |
 | --- | --- | --- |
-| `packages/server/.env` | `OPENAI_API_KEY` 填自己的 DeepSeek key；`OPENAI_ORG_ID` 留空但**不能删这一行** | 启动即抛 `OPENAI_ORG_ID not set in .env`（代码检查的是"变量存在"，不看值）；key 错则提问时报鉴权失败 |
+| `packages/server/.env` | `OPENAI_API_KEY` 填自己的 DeepSeek key；`OPENAI_ORG_ID` 留空但**不能删这一行**；`JWT_SECRET` 至少 16 位且不能与 `SESSION_EXPIRY` 相同 | 缺必填项启动即抛 `… not set in .env`；`JWT_SECRET` 过短或等于 `SESSION_EXPIRY` 也会拒绝启动；key 错则提问时报鉴权失败 |
 | `packages/client/.env` | `VITE_DEV_API_URL=http://localhost:30001` | 前端启动即抛 `VITE_DEV_API_URL not set in .env`，页面白屏 |
 
 其余变量（会话、令牌、CORS 白名单、端口）按模板默认值即可跑起来；每一项的含义见第 6 节。
@@ -200,6 +211,15 @@ cd packages/client && ../../node_modules/.bin/vite --port 3000          # 前端
 > 注意要先 `cd` 进各自目录：前端靠 `packages/client/.env` 取接口地址，后端靠 `packages/server/.env` 取配置。后端现在也支持从仓库根目录直接 `ts-node -T packages/server/server.ts`（会自己按文件位置找 `.env`），但前端从根目录起会找不到 `index.html`，不建议那样跑。
 
 > **端口是字符串拼接，不是加法**：代码里写的是 `PORT_PREFIX + NODE_APP_INSTANCE`，默认 `"3000" + "1"` 得到 `30001`。把 `NODE_APP_INSTANCE` 改成 `2` 会得到 `30002`，而不是 3001。
+
+**从旧版本升级**：响应记录现在带 `userId` 归属字段、历史查询走复合索引，升级后先执行一次迁移（可重复执行，只处理还没归属的旧记录）：
+
+```bash
+cd packages/server
+npm run migrate
+```
+
+**健康检查**：`curl http://localhost:30001/healthz` 返回 `{"status":"ok","db":"up"}` 才表示进程和 MongoDB 都正常；部署时可直接把这个地址配给探针。
 
 ### 建第一个账号
 
@@ -242,10 +262,12 @@ curl -X POST http://localhost:30001/api/auth/signup \
 | `MONGODB_URI` | MongoDB 连接串，默认 `mongodb://localhost:27017/CodePilot` |
 | `OPENAI_API_KEY` | DeepSeek API Key，**只放这里，不要写进代码** |
 | `OPENAI_ORG_ID` | DeepSeek 用不到，但代码会检查它是否存在，**模板里留空即可，不要删行** |
+| `JWT_SECRET` | 独立的 JWT 签名密钥，**至少 16 位且不能与 `SESSION_EXPIRY` 相同**；缺失或不合规启动直接失败 |
+| `CODEX_FIRST_TOKEN_TIMEOUT_MS` / `CODEX_TOTAL_TIMEOUT_MS` | 模型流式调用首字超时 / 总超时（毫秒，可选，默认 20000 / 45000） |
 | `BASE_URL` | 模型接口地址，默认 `https://api.deepseek.com` |
 | `SESSION_EXPIRY` | 会话有效期（秒） |
 | `REFRESH_TOKEN_EXPIRY` | 刷新令牌有效期（秒） |
-| `REFRESH_TOKEN_SECRET` / `JWT_SECRET` / `COOKIE_SECRET` | 签名密钥，请自行改成随机串 |
+| `REFRESH_TOKEN_SECRET` / `COOKIE_SECRET` | 刷新令牌 / Cookie 签名密钥，请自行改成随机串 |
 | `PORT_PREFIX` + `NODE_APP_INSTANCE` | 后端端口 = 两者**字符串拼接**，如 `"3000" + "1"` = `30001` |
 | `WHITELISTED_DOMAINS` | 允许跨域的前端地址，逗号分隔 |
 | `CLANG_FORMAT_PATH` | clang-format 绝对路径；留空则从 PATH 查找 |
@@ -322,17 +344,16 @@ curl -X POST http://localhost:30001/api/auth/signup \
 
 ```
 {
-  time, type,                             // 如 ask-question-v2
-  data: { question, code, response },     // response 是解析后的结构化回答
-  raw,                                    // 模型原始输出，便于复盘
-  followUps: [ { id, question, answer, response, raw, feedback, finished } ],
+  time, type, userId,                     // 如 ask-question-v2；userId 为归属学生
+  data: { question, code, originalCode, lang, parentId?, response },  // response 是解析后的结构化回答
+  followUps: [ { id, time, question, response, feedback, finished } ],
   feedback: { rating, reason, time },
   analysis / analysis2 / analysis3: { likertScales, notes, analyzed }   // 人工标注位
 }
 ```
 
 - 主问题评分写 `feedback`，追问评分写对应 `followUps[i].feedback`；星级下方那句文字评价写进 `feedback.reason`
-- 相关接口：`POST /api/responses/init-response`、`init-follow-up`、`set-feedback`，`GET /api/responses/latest`
+- 相关接口：`POST /api/responses/init-response`（类型白名单兼容 `-v2` 版本后缀）、`init-follow-up`、`set-feedback`，`GET /api/responses/latest?limit=100&before=<cursor>`（游标分页，返回 `nextCursor` / `hasMore`），以及 `DELETE /api/responses/:id`（删除自己的一轮及其独立追问）
 
 **登录即还原历史**：拿到 token 后前端会拉一次 `GET /api/responses/latest`，把库里自己的记录整段还原成对话流——每个入口单独成列，同一轮的卡内追问挂回它所属的窗口，全部默认折叠成一行问题，点开就是当时那份完整回答，不重新请求模型。回答里的分段（分块看 / 问题一 · 第 7 行 / 修正方向）、用法小样例、顺带一提、推荐追问都会一起还原；代码理解与错误诊断的每一轮还会带上**提问时的原始代码**（`data.originalCode`，老记录退回格式化后的 `data.code`），刷新后仍能看出这一轮问的是哪段代码；只有早期版本存下的旧记录本来就没有这些字段，会退回「逐行看 / 要改的位置」列表。
 
@@ -340,6 +361,7 @@ curl -X POST http://localhost:30001/api/auth/signup \
 - 接口只回渲染需要的字段，不把 `raw`（整段提示词 + 原始回复）发给前端，一次登录的数据量从几 MB 降到几十 KB
 - 诊断的卡内追问本来是新的一条记录，靠 `data.parentId` 认回原窗口；改了代码再问同一个问题算新问题，不会跳到旧答案
 - 历史回答保持生成时的语言，界面语言切换只影响外壳文案与之后的生成
+- 历史列表分页首批取 100 条，底部「加载更早的记录」按游标继续往前翻；搜索在已加载的轮次里即时过滤，不额外请求后端
 
 敏感提问单独落在 `alerts` 集合，普通跑题不会写进来：
 
@@ -354,7 +376,7 @@ curl -X POST http://localhost:30001/api/auth/signup \
 }
 ```
 
-- 教师端：`GET /api/admin/alerts?handled=false`（返回列表 + 待处理/高风险计数）、`POST /api/admin/alerts/:id/handle`
+- 教师端：`GET /api/admin/alerts?handled=false`（返回列表 + 待处理/高风险计数）、`POST /api/admin/alerts/:id/handle`；这些也可以在管理员看板 `/dashboard` 里直接查看和标记处理
 - 同一个学生 10 分钟内重复问同一句，只记一条；分类服务不可用时退回关键词判断，**不确定就按正常提问处理**，不误报
 
 ---
@@ -378,7 +400,6 @@ curl -X POST http://localhost:30001/api/auth/signup \
 ## 11. 已知限制
 
 - 后端没有 `fix-code-reply`，错误诊断的追问按一次新的诊断提交处理；前端把它归到同一轮窗口里显示，评分写它自己的记录 id。
-- 敏感提问提醒只做了后端接口，还没有教师端界面：`GET /api/admin/alerts` 需要以 `role="admin"` 的账号调用，库里默认账号是普通学生角色。
 - 只支持 npm 安装。原来的 `yarn.lock` 语法损坏（yarn 解析到第 10079 行直接报 `Invalid value type`），已从仓库移除，`lerna.json` 也改成 `npmClient: "npm"`；用 yarn 会绕过 `package-lock.json` 重新解析一套版本，不保证能复现。
 - `utils/env.ts` 把 `OPENAI_ORG_ID` 作为必填项检查，但 DeepSeek 接口并不需要它；模板里留空即可，不要删除这一行。
 - 前端只做了本地开发配置，生产构建与部署（CSP、缓存、反向代理）尚未配置。
@@ -403,7 +424,7 @@ npm run check:secrets  # 扫描 git 跟踪文件里的疑似密钥
 ```
 
 - 服务端测试在 `packages/server/tests`：回答标记解析器兜底（`parsers.test.ts`）、内存限流（`rate-limit.test.ts`）、响应归属与类型白名单（`ownership.test.ts`）。
-- 客户端测试在 `packages/client/tests`：回答文本转义与渲染（`text.test.ts`）、历史记录还原（`history.test.ts`）。
+- 客户端测试在 `packages/client/tests`：回答文本转义与渲染（`text.test.ts`）、历史记录还原（`history.test.ts`）、Markdown 导出与搜索/归并（`export.test.ts`）、看板数据整理与 CSV（`dashboard-utils.test.ts`）。
 - 测试用 Node 内置的 `node:test`，通过 ts-node 直接转译 TypeScript，不需要额外测试框架；测试不连接 MongoDB，也不调用模型接口。
 
 ### 持续集成

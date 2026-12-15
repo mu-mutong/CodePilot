@@ -20,6 +20,15 @@ The interface offers three parallel entries, matching three different kinds of b
 
 All three entries support **in-card follow-ups**: a follow-up is grouped with its main question in the same collapsible window, and only a new question at the top starts a new round.
 
+### Interaction and history
+
+- While an answer is streaming you can press **Stop generating** (it aborts the model request on the server); a failed or stopped round offers **Try again**, which starts a fresh record with the same question and code
+- Code cards, pseudocode cards and the "code asked about" card have a one-click **Copy** button; the quick sample in Code Reading / Error Diagnosis can be sent straight to the editor
+- The code editor is a lazy-loaded, lightweight **CodeMirror 6** (C highlighting, line numbers, bracket matching); it is not part of the initial bundle
+- History supports **keyword search** (questions, answers, code and line notes), **loading older records** (cursor pagination), per-round **Markdown export** and per-round **delete** (together with its follow-ups)
+- Admins get a **teaching dashboard** (`/dashboard`): active users, answer-type distribution, rating summary, sensitive-question alerts handling and CSV export
+- Keyboard accessible (Enter / Space toggles rounds, entries and suggested follow-ups; star ratings are buttons) and responsive on mobile
+
 ### Interface language (Chinese / English)
 
 Both the login page and the signed-in interface carry a `中文 | EN` switch, sharing one state:
@@ -100,6 +109,8 @@ Two notes:
 | Database | MongoDB (Mongoose) |
 | Model | OpenAI Node SDK with `baseURL` pointed at DeepSeek, model `deepseek-chat` |
 | Code formatting | clang-format (degrades gracefully when missing) |
+| Code editor | CodeMirror 6 (lazy-loaded, C highlighting / line numbers) |
+| Tests | Node's built-in `node:test` + ts-node (no extra test framework) |
 | Interface language | Hand-rolled i18n (`src/i18n`: dictionary + context), no third-party library |
 | Tooling | Lerna + npm workspaces (monorepo, `package-lock.json` is the only lockfile) |
 
@@ -172,7 +183,7 @@ Both files must exist; missing either one fails at startup:
 
 | File | What must be right | What you see when it is missing |
 | --- | --- | --- |
-| `packages/server/.env` | `OPENAI_API_KEY` holds your own DeepSeek key; `OPENAI_ORG_ID` stays empty but **the line must not be deleted** | startup throws `OPENAI_ORG_ID not set in .env` (the code checks that the variable exists, not its value); a wrong key shows an auth error when you ask |
+| `packages/server/.env` | `OPENAI_API_KEY` holds your own DeepSeek key; `OPENAI_ORG_ID` stays empty but **the line must not be deleted**; `JWT_SECRET` must be at least 16 characters and different from `SESSION_EXPIRY` | startup throws `… not set in .env` when a required key is missing, and refuses to start when `JWT_SECRET` is too short or equals `SESSION_EXPIRY`; a wrong key shows an auth error when you ask |
 | `packages/client/.env` | `VITE_DEV_API_URL=http://localhost:30001` | startup throws `VITE_DEV_API_URL not set in .env` and the page stays blank |
 
 The remaining variables (session, tokens, CORS whitelist, ports) work with the template defaults; each one is explained in section 6.
@@ -200,6 +211,15 @@ cd packages/client && ../../node_modules/.bin/vite --port 3000          # front 
 > `cd` into each directory first: the front end reads its API address from `packages/client/.env`, the back end reads its configuration from `packages/server/.env`. The back end also works from the repository root (`ts-node -T packages/server/server.ts`, it finds `.env` relative to its own file), but the front end started from the root cannot find `index.html`, so that is not recommended.
 
 > **The port is string concatenation, not addition**: the code does `PORT_PREFIX + NODE_APP_INSTANCE`, so the default `"3000" + "1"` yields `30001`. Changing `NODE_APP_INSTANCE` to `2` yields `30002`, not 3001.
+
+**Upgrading from an older version**: response records now carry a `userId` ownership field and history queries use a compound index. Run the one-off (idempotent) migration once after upgrading:
+
+```bash
+cd packages/server
+npm run migrate
+```
+
+**Health check**: `curl http://localhost:30001/healthz` returns `{"status":"ok","db":"up"}` when both the process and MongoDB are healthy; point your deployment probe at it.
 
 ### Creating the first account
 
@@ -242,10 +262,12 @@ A successful call returns `{"success":true,"token":"…","user":{…}}`; a dupli
 | `MONGODB_URI` | MongoDB connection string, defaults to `mongodb://localhost:27017/CodePilot` |
 | `OPENAI_API_KEY` | DeepSeek API key; **keep it here only, never in the code** |
 | `OPENAI_ORG_ID` | Unused by DeepSeek, but the code checks that it exists; **leave it empty in the template, do not delete the line** |
+| `JWT_SECRET` | Separate JWT signing secret, **at least 16 characters and different from `SESSION_EXPIRY`**; missing or invalid values stop startup |
+| `CODEX_FIRST_TOKEN_TIMEOUT_MS` / `CODEX_TOTAL_TIMEOUT_MS` | First-token / total timeout for streaming model calls (ms, optional, default 20000 / 45000) |
 | `BASE_URL` | Model endpoint, defaults to `https://api.deepseek.com` |
 | `SESSION_EXPIRY` | Session lifetime (seconds) |
 | `REFRESH_TOKEN_EXPIRY` | Refresh-token lifetime (seconds) |
-| `REFRESH_TOKEN_SECRET` / `JWT_SECRET` / `COOKIE_SECRET` | Signing secrets — replace them with random strings |
+| `REFRESH_TOKEN_SECRET` / `COOKIE_SECRET` | Refresh-token / cookie signing secrets — replace them with random strings |
 | `PORT_PREFIX` + `NODE_APP_INSTANCE` | Back-end port is the **string concatenation** of the two, e.g. `"3000" + "1"` = `30001` |
 | `WHITELISTED_DOMAINS` | Front-end origins allowed by CORS, comma separated |
 | `CLANG_FORMAT_PATH` | Absolute path to clang-format; empty means "look it up on PATH" |
@@ -322,17 +344,16 @@ Every question writes one document into the `responses` collection:
 
 ```
 {
-  time, type,                             // e.g. ask-question-v2
-  data: { question, code, response },     // response is the parsed structured answer
-  raw,                                    // the model's raw output, for later review
-  followUps: [ { id, question, answer, response, raw, feedback, finished } ],
+  time, type, userId,                     // e.g. ask-question-v2; userId is the owning student
+  data: { question, code, originalCode, lang, parentId?, response },  // response is the parsed structured answer
+  followUps: [ { id, time, question, response, feedback, finished } ],
   feedback: { rating, reason, time },
   analysis / analysis2 / analysis3: { likertScales, notes, analyzed }   // manual annotation slots
 }
 ```
 
 - A main-question rating goes to `feedback`, a follow-up rating to `followUps[i].feedback`; the sentence under the stars goes into `feedback.reason`
-- Related endpoints: `POST /api/responses/init-response`, `init-follow-up`, `set-feedback`, `GET /api/responses/latest`
+- Related endpoints: `POST /api/responses/init-response` (the type whitelist accepts `-v2` version suffixes), `init-follow-up`, `set-feedback`, `GET /api/responses/latest?limit=100&before=<cursor>` (cursor pagination returning `nextCursor` / `hasMore`), and `DELETE /api/responses/:id` (deletes your own round and its standalone follow-ups)
 
 **History comes back on login**: once a token is available the client calls `GET /api/responses/latest` once and rebuilds its own records into the conversation streams — each entry keeps its own column, in-card follow-ups are re-attached to the round they belong to, everything is collapsed to a single question line by default, and expanding it shows exactly the answer produced at the time without calling the model again. Sections (in blocks / issue 1 · line 7 / how to fix it), the quick sample, the aside and the follow-up suggestions are all restored too; every code-reading and error-diagnosis round also keeps **the original code you asked about** (`data.originalCode`, falling back to the formatted `data.code` for older records) so a reload still shows which snippet the round was about. Only records saved by an older version genuinely lack those fields and fall back to the line-by-line list.
 
@@ -340,6 +361,7 @@ Every question writes one document into the `responses` collection:
 - The endpoint only returns the fields the UI renders; `raw` (the full prompt plus the original reply) never goes to the browser, which takes a login payload from megabytes down to tens of kilobytes
 - An in-card diagnosis follow-up is stored as its own record and is re-attached through `data.parentId`; asking the same question after editing the code counts as a new question and does not jump back to the old answer
 - Restored answers keep the language they were generated in; switching the interface language only changes the surrounding labels and later generations
+- The first history page loads 100 records; "Load older history" at the bottom walks backwards with the cursor. Search filters the loaded rounds instantly without extra requests
 
 Sensitive questions go into a separate `alerts` collection; ordinary off-topic questions never land there:
 
@@ -354,7 +376,7 @@ Sensitive questions go into a separate `alerts` collection; ordinary off-topic q
 }
 ```
 
-- Teacher side: `GET /api/admin/alerts?handled=false` (list + pending/high-risk counts), `POST /api/admin/alerts/:id/handle`
+- Teacher side: `GET /api/admin/alerts?handled=false` (list + pending/high-risk counts), `POST /api/admin/alerts/:id/handle`; both are also available in the admin dashboard at `/dashboard`
 - The same student asking the same sentence within 10 minutes produces only one record; when the classifier is unavailable the system falls back to keywords, and **anything uncertain is treated as a normal question** so nothing is ever falsely flagged
 
 ---
@@ -368,8 +390,8 @@ The repository once had an API key hard-coded and pushed to a public repo. The c
    - any `.env` / `.env.*` file (templates excepted)
    - file contents matching key patterns: `sk-…`, `ghp_…`, `github_pat_…`, `AKIA…`, `xox…`, `PRIVATE KEY`
 3. **Code only reads environment variables**: `process.env.OPENAI_API_KEY`, with no default value in the source.
-3. **Second scan in CI**: the `secrets` job in `.github/workflows/ci.yml` runs `node scripts/check-secrets.mjs` over every git-tracked file; run `npm run check:secrets` locally to self-check.
-4. **After a leak**: revoke the key → fix the code → rewrite history to remove the leaking commit → generate a new key. Deleting only the latest commit is not enough; the history still holds it.
+4. **Second scan in CI**: the `secrets` job in `.github/workflows/ci.yml` runs `node scripts/check-secrets.mjs` over every git-tracked file; run `npm run check:secrets` locally to self-check.
+5. **After a leak**: revoke the key → fix the code → rewrite history to remove the leaking commit → generate a new key. Deleting only the latest commit is not enough; the history still holds it.
 
 The hook takes effect as soon as the repository is cloned, with no extra setup. Before working on a machine without hooks, confirm `git config core.hooksPath` prints `.githooks`.
 
@@ -378,7 +400,6 @@ The hook takes effect as soon as the repository is cloned, with no extra setup. 
 ## 11. Known limitations
 
 - There is no `fix-code-reply` on the back end, so a follow-up in Error Diagnosis is handled as a new diagnosis. The front end still groups it inside the same round window and writes its rating against its own record id.
-- Sensitive-question alerts exist only as a back-end API, with no teacher UI yet: `GET /api/admin/alerts` requires an account with `role="admin"`, while the default account in the database is a normal student.
 - Only npm installation is supported. The original `yarn.lock` was syntactically broken (yarn failed at line 10079 with `Invalid value type`) and has been removed from the repository, and `lerna.json` now sets `npmClient: "npm"`; yarn would bypass `package-lock.json` and resolve a fresh set of versions, so reproducibility is not guaranteed.
 - `utils/env.ts` treats `OPENAI_ORG_ID` as required even though the DeepSeek API does not need it; leave it empty in the template and do not delete the line.
 - The front end only has a local development setup; the production build and deployment (CSP, caching, reverse proxy) are not configured yet.
@@ -403,7 +424,7 @@ npm run check:secrets  # scan git-tracked files for likely secrets
 ```
 
 - Server tests live in `packages/server/tests`: parser fallbacks (`parsers.test.ts`), in-memory rate limiting (`rate-limit.test.ts`), response ownership and type whitelist (`ownership.test.ts`).
-- Client tests live in `packages/client/tests`: answer text escaping/rendering (`text.test.ts`) and history restoration (`history.test.ts`).
+- Client tests live in `packages/client/tests`: answer text escaping/rendering (`text.test.ts`), history restoration (`history.test.ts`), Markdown export and search/merge (`export.test.ts`), and dashboard helpers / CSV (`dashboard-utils.test.ts`).
 - Tests use Node's built-in `node:test` with ts-node for TypeScript; no extra test framework is needed, and the unit tests do not connect to MongoDB or call the model API.
 
 ### Continuous integration
