@@ -482,8 +482,13 @@ async function explainCode(
     if (response?.finished) return;
 
     const formattedCode = await formatCCode(removeComments((code || "").trim()));
+    const askedQuestion =
+        typeof question === "string" ? question.trim().substring(0, 500) : "";
+    /* 学生问的那句话必须进提示词：否则「你问的这一行」只能猜，
+       答案和提问对不上，历史里也说不清当初问的是哪一处 */
     const mainPrompt = mainExplainCode(
         formattedCode.substring(0, 2500),
+        askedQuestion,
         lang
     );
 
@@ -522,6 +527,7 @@ async function explainCode(
     if (hasAnswerBody) {
         const suggestPrompt = suggestExplainCode(
             formattedCode.substring(0, 2500),
+            askedQuestion,
             lang
         );
 
@@ -1391,7 +1397,9 @@ async function explainCodeReply(
         }
 
         const suggestPrompt = suggestExplainCode(
-            (r?.data?.code || "").substring(0, 2500)
+            (r?.data?.code || "").substring(0, 2500),
+            typeof question === "string" ? question.trim().substring(0, 300) : "",
+            lang
         );
 
         res = await codexStreamReader(

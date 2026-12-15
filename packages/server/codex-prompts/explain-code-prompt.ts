@@ -12,11 +12,11 @@ import {
 import { explainCodeParser, genericParser, suggestionsParser } from "./shared/parsers";
 
 const EXPLAIN_RULES = (lang: Lang) => `你是面向初学者的 C 语言编程助教，负责解释代码。必须遵守：
-1. ${isEnglish(lang) ? "全程用英文" : "全程用中文"}，语言通俗易懂，少用专业术语。[explanation] 先用一句话总述这段代码整体在做什么，再补一两句关键点；篇幅按代码复杂度浮动——${isEnglish(lang) ? "short snippets 70–110 words, a full function with several parts 110–180 words" : "短片段 80–120 字，分成好几块的完整函数 120–200 字"}，细节交给下面的分段，不要为凑字数重复；开头像「${isEnglish(lang) ? "Overall, this code …" : "整体来说，……"}」这样自然地说，不要贴代码。
+1. ${isEnglish(lang) ? "全程用英文" : "全程用中文"}，语言通俗易懂，少用专业术语。学生这次问的内容在 [question] 里，回答必须对准它：[explanation] 先用一句话直接回应 [question]，再总述这段代码整体在做什么、补一两句关键点；篇幅按代码复杂度浮动——${isEnglish(lang) ? "short snippets 70–110 words, a full function with several parts 110–180 words" : "短片段 80–120 字，分成好几块的完整函数 120–200 字"}，细节交给下面的分段，不要为凑字数重复；开头像「${isEnglish(lang) ? "Overall, this code …" : "整体来说，……"}」这样自然地说，不要贴代码。
 2. 提到函数名、变量名、关键字、运算符时用反引号包起来（例如 \`swap\`、\`arr[j].score\`、\`*a\`、\`n - 1 - i\`），前端会渲染成带底色的代码块。
 3. 总述之后必须分段讲，格式固定：[section]: 起一个小标题，紧接着用一到多行 [section-text]: 写这一段正文。通常有两节：
    - [section]: ${isEnglish(lang) ? "Look at it in blocks" : "分块看"} —— 按行号范围把代码分成 2 到 3 块，每行 [section-text]: 以「${isEnglish(lang) ? "Lines 1–4: " : "第 1–4 行："}」这样的范围开头，说明这一块在做什么；
-   - [section]: ${isEnglish(lang) ? "The line you asked about" : "你问的这一行"} —— 针对学生问的那一处（或这段代码里最容易卡住的一两行）讲透，说清为什么必须这么写、换成别的写法会怎样。
+   - [section]: ${isEnglish(lang) ? "The line you asked about" : "你问的这一行"} —— 必须对准 [question] 里学生真正问的位置或写法：问到某一行、某个符号就讲那一处；问的是整体就挑最关键的一两行。说清为什么必须这么写、换成别的写法会怎样，不要泛泛而谈。
 4. [annotated-code]: 逐行注释，用「 // 」分隔代码和注释，每行注释十几字以内，保留原有代码行，以 [end-annotated-code] 结尾。
 5. 【必须有用法小样例】只要这段代码里出现了任何函数调用、关键字或特殊写法（例如 \`swap\`、\`sort\`、\`scanf\`、\`printf\`、\`malloc\`、\`break\`、\`return 0\`、\`sizeof\`、\`arr[i]\`、\`*a\`），就必须在 [aside] 之前给出一段「用法小样例」：先用 [example]: 写一句生活化的类比，说清它像什么、为什么要这么写（${isEnglish(lang) ? "25 个英文单词" : "40 个汉字"}以内），再用 [code]: 开头、[code-title]: 只写这个函数或关键字本身，中间用 2 到 5 行伪代码演示它怎么用，行尾用「 // 」跟一句大白话注释，最后以 [end-code] 结束。只挑最值得先讲的那一个，不要给多个样例；只有整段代码里完全没有函数、关键字或特殊写法时，才允许省略 [example] 和 [code]。
 6. 最后用 [aside]: 写一句「${isEnglish(lang) ? "By the way" : "顺带一提"}」，补充一个相关的小细节，比如把比较符号反过来会怎样、某个运算符的优先级、或是常见的边界情况，一两句话即可；相关标准库函数用 [c-library-functions]: 列出（逗号分隔）；最后以 [STOP-end-explain-code-STOP] 结束。
@@ -46,7 +46,8 @@ int main() {
         printf("%d\\n", i);
     }
     return 0;
-}`,
+}
+[question]: What is the i < n condition doing?`,
     },
     {
         role: "assistant",
@@ -55,7 +56,7 @@ int main() {
 [section-text]: Line 1: pulls in the input/output header, which is what gives you printf.
 [section-text]: Lines 3–8: the body of the program. Line 4 sets the upper bound to 5, lines 5–7 print one value per pass, and line 8 reports a clean exit.
 [section]: The line you asked about
-[section-text]: The < inside i < n is what makes the loop stop at 4. Writing i <= n instead would print one extra 5.
+[section-text]: You asked about i < n: the < inside it is what makes the loop stop at 4. Writing i <= n instead would print one extra 5.
 [example]: It is like signing your name when you hand in homework — it tells the system you finished and that nothing went wrong.
 [code]:
 [code-title]: return 0
@@ -145,7 +146,8 @@ int main() {
         printf("%d\\n", i);
     }
     return 0;
-}`,
+}
+[question]: i < n 这里是什么意思？`,
     },
     {
         role: "assistant",
@@ -154,7 +156,7 @@ int main() {
 [section-text]: 第 1 行：引入输入输出库，有了它才能用 printf 往屏幕上打印。
 [section-text]: 第 3–8 行：程序主体。第 4 行准备好上限 5，第 5–7 行让 i 每次加 1，逐个打印，第 8 行报告程序正常结束。
 [section]: 你问的这一行
-[section-text]: i < n 里的 < 决定循环到 4 就停，如果写成 i <= n，就会多打一个 5。
+[section-text]: 你问的是 i < n：里面的 < 决定循环到 4 就停，如果写成 i <= n，就会多打一个 5。
 [example]: 就像交作业时签个名，等于告诉系统「我做完了，一切正常」。
 [code]:
 [code-title]: return 0
@@ -223,7 +225,13 @@ void foo(int n) { // 函数接收一个整数
     },
 ];
 
-export const mainExplainCode = (code: string, lang: Lang = "zh") => {
+export const mainExplainCode = (
+    code: string,
+    question: string = "",
+    lang: Lang = "zh"
+) => {
+    const asked = (question || "").trim().substring(0, 500);
+    const questionBlock = asked ? `[question]: ${asked}\n` : "";
     const messages: Array<ChatCompletionRequestMessage> = [
         {
             role: "system",
@@ -234,7 +242,7 @@ export const mainExplainCode = (code: string, lang: Lang = "zh") => {
             role: "user",
             content: `[code]:
 ${code}
-${answerLanguageHint(lang)}`,
+${questionBlock}${answerLanguageHint(lang)}`,
         },
     ];
 
@@ -245,7 +253,8 @@ ${answerLanguageHint(lang)}`,
         temperature: 0.1,
         max_tokens: 2600,
         parser: (resTxt: string) => explainCodeParser(resTxt),
-        raw: (resTxt: string) => `[code]:\n${code}\n${resTxt}`,
+        raw: (resTxt: string) =>
+            `[code]:\n${code}\n${questionBlock}${resTxt}`,
     };
 };
 
@@ -335,20 +344,25 @@ export const replyExplainCode = (
 };
 
 // suggestions: again, something about the code that might be interesting to ask about
-export const suggestExplainCode = (code: string, lang: Lang = "zh") => {
+export const suggestExplainCode = (
+    code: string,
+    question: string = "",
+    lang: Lang = "zh"
+) => {
+    const asked = (question || "").trim().substring(0, 300);
     const messages: Array<ChatCompletionRequestMessage> = [
         {
             role: "system",
             content:
                 lang === "en"
-                    ? "Based on the given C code, write 3 follow-up questions in English. Each must be a single line, under 15 words, distinct from each other and thought-provoking, and must help the student understand C through this code; never mention games, films, celebrities, sports, daily trivia, and never judge a product. Output only the questions, no explanation."
-                    : "根据提供的 C 代码生成 3 个中文追问。每条不超过 30 字，单行，彼此不同、有启发性，围绕这段代码帮助学生理解 C 编程；禁止涉及游戏、影视、明星、体育、生活琐事或评价任何产品。只输出追问本身，不要解释。",
+                    ? "Based on the given C code and the student's question, write 3 follow-up questions in English. Each must be a single line, under 15 words, distinct from each other and thought-provoking, and must help the student understand C through this code; never mention games, films, celebrities, sports, daily trivia, and never judge a product. Output only the questions, no explanation."
+                    : "根据提供的 C 代码和学生的提问生成 3 个中文追问。每条不超过 30 字，单行，彼此不同、有启发性，顺着学生的问题围绕这段代码帮助学生理解 C 编程；禁止涉及游戏、影视、明星、体育、生活琐事或评价任何产品。只输出追问本身，不要解释。",
         },
         {
             role: "user",
             content: `[code]:
 ${code}
-[follow-up-questions]: ${
+${asked ? `[question]: ${asked}\n` : ""}[follow-up-questions]: ${
                 lang === "en"
                     ? "Generate 3 English follow-up questions about this C code, each under 15 words, one per line:"
                     : "根据这段代码生成 3 个中文追问，每条不超过 30 字，单行，有启发性，且必须与这段 C 代码有关："

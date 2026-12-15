@@ -22,7 +22,7 @@ const DIAG_RULES = (lang: Lang) => {
             isEnglish(lang)
                 ? "usually 70–120 words; if there are several problems, up to 170 words is fine"
                 : "按问题多少浮动：一处问题 80–140 字，两三处问题 140–220 字"
-        }，先用一句话说清有几处问题、现象由哪一处引起，细节留给下面的分段，不要为凑字数重复；\n` +
+        }，学生这次问 / 描述的现象在 [intended-behavior] 里，先用一句话回扣它说清有几处问题、现象由哪一处引起（「修正方向」和分段也要贴着他问的位置讲，别答偏），细节留给下面的分段，不要为凑字数重复；\n` +
         `2) 每一处问题用 [section]: 起标题，写成「${
             isEnglish(lang) ? "Issue 1 · line 7" : "问题一 · 第 7 行"
         }」这样的形式；紧跟一行 [section-badge]: 写明错误类型，从下面几种里选最贴切的一个：${badgeExamples}；再用一到多行 [section-text]: 说明它为什么错、和你看到的现象怎么对应上，只讲位置和原因，不要贴修好的代码；\n` +

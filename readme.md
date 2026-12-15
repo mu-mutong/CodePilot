@@ -281,8 +281,11 @@ curl -X POST http://localhost:30001/api/auth/signup \
 
 | 标记 | 含义 |
 | --- | --- |
-| `[explanation]:` | 整体说明 |
+| `[question]:` | 请求输入：学生这次问的那句话，随代码一起发给模型，让「你问的这一行」对准真问题；同一句落库 `data.question`，历史卡头与提问气泡显示原提问 |
+| `[explanation]:` | 整体说明（第一句先回应 `[question]:`） |
+| `[section]:` / `[section-text]:` | 分段：分块看 / 你问的这一行 |
 | `[annotated-code]:` … `[end-annotated-code]` | 逐行注释，格式为 `代码 // 注释` |
+| `[example]:` / `[code]:` … `[end-code]` | 用法小样例（`[code-title]:` 为标题） |
 | `[pseudo]:` … `[end-pseudo]` | 追问要代码时给的伪代码 |
 | `[aside]:` | 顺带一提 |
 | `[STOP-end-explain-code-STOP]` | 结束 |
@@ -291,7 +294,7 @@ curl -X POST http://localhost:30001/api/auth/signup \
 
 | 标记 | 含义 |
 | --- | --- |
-| `[high-level-explanation-of-changes]:` | 总述 |
+| `[high-level-explanation-of-changes]:` | 总述（先回扣 `[intended-behavior]:` 里学生描述的现象与问题） |
 | `[section]:` / `[section-badge]:` / `[section-text]:` | 分段标题 / 错误类型徽章 / 段落正文 |
 | `[explained-original-code]:` … | 逐行说明要改哪里 |
 | `[aside]:` | 再深一层 |

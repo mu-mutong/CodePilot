@@ -281,8 +281,11 @@ The interface language travels down in the `lang` field of the `codex` event (`"
 
 | Marker | Meaning |
 | --- | --- |
-| `[explanation]:` | Overall summary |
+| `[question]:` | Request input: the student's own question, sent with the code so "The line you asked about" targets what was really asked; the same string is saved as `data.question` and shown in the round header and question bubble of restored history |
+| `[explanation]:` | Overall summary (opens by answering `[question]:`) |
+| `[section]:` / `[section-text]:` | Sections: look at it in blocks / the line you asked about |
 | `[annotated-code]:` … `[end-annotated-code]` | Line-by-line comments in `code // comment` form |
+| `[example]:` / `[code]:` … `[end-code]` | Quick sample; `[code-title]:` carries its title |
 | `[pseudo]:` … `[end-pseudo]` | Pseudocode when a follow-up asks for code |
 | `[aside]:` | By the way |
 | `[STOP-end-explain-code-STOP]` | End |
@@ -291,7 +294,7 @@ The interface language travels down in the `lang` field of the `codex` event (`"
 
 | Marker | Meaning |
 | --- | --- |
-| `[high-level-explanation-of-changes]:` | Summary |
+| `[high-level-explanation-of-changes]:` | Summary (opens by tying back to the symptom and question in `[intended-behavior]:`) |
 | `[section]:` / `[section-badge]:` / `[section-text]:` | Section heading / error-type badge / paragraph body |
 | `[explained-original-code]:` … | Line-by-line explanation of what to change |
 | `[aside]:` | One level deeper |
