@@ -1,4 +1,3 @@
-import * as monaco from "monaco-editor";
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -46,7 +45,6 @@ export const FixCodeResponse = (props: IProps) => {
     const { context } = useContext(AuthContext);
     const { socket } = useContext(SocketContext);
 
-    const codeEl = useRef(null);
 
     const [meta, setMeta] = useState({
         id: props.data.id,
@@ -66,16 +64,6 @@ export const FixCodeResponse = (props: IProps) => {
         lines: props.data.response?.lines,
         fixedCodeLinesCount: props.data.response?.fixedCodeLinesCount,
     });
-
-    useEffect(() => {
-        if (codeEl.current) {
-            monaco.editor.colorizeElement(codeEl.current as HTMLElement, {
-                theme: "dark",
-                mimeType: "c",
-                tabSize: 4,
-            });
-        }
-    }, [codeEl]);
 
     if (props.stream && socket) {
         useEffect(() => {

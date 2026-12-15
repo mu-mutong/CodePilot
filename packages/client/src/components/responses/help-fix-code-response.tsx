@@ -1,4 +1,3 @@
-import * as monaco from "monaco-editor";
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -25,17 +24,6 @@ interface IProps {
 }
 
 export const HelpFixCodeResponse = (props: IProps) => {
-    const codeEl = useRef(null);
-
-    useEffect(() => {
-        if (codeEl.current) {
-            monaco.editor.colorizeElement(codeEl.current as HTMLElement, {
-                theme: "dark",
-                mimeType: "c",
-                tabSize: 4,
-            });
-        }
-    }, [codeEl]);
 
     return (
         <div className="explain-code-container">
@@ -55,7 +43,7 @@ export const HelpFixCodeResponse = (props: IProps) => {
                 </Fragment>
             </div>
             <div className="explain-code-content">Your code:</div>
-            <div className="question-code" ref={codeEl}>
+            <div className="question-code">
                 {props.data.code}
             </div>
 

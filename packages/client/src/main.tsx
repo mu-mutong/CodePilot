@@ -1,7 +1,5 @@
 import "./index.css";
-import "./userWorker";
 
-import * as monaco from "monaco-editor";
 import React, {
     useCallback,
     useContext,
@@ -92,21 +90,6 @@ function RequireAuth({
     } else return children;
 }
 
-const initializeMonacoTheme = () => {
-    monaco.editor.defineTheme("warm-light", {
-        base: "vs",
-        inherit: true,
-        rules: [
-            { background: "FFFDF5", token: "" }
-        ],
-        colors: {
-            "editor.background": "#FFFDF5",
-            "editor.lineHighlightBackground": "#F2EFE5",
-        },
-    });
-    monaco.editor.setTheme("warm-light");
-};
-
 function App() {
     const [context, setContext] = useState(null);
     const [socket, setSocket] = useState(null);
@@ -119,8 +102,6 @@ function App() {
         () => ({ socket: socket, setSocket: setSocket }),
         [socket]
     ) as any;
-
-    initializeMonacoTheme();
 
     return (
         <LangProvider>

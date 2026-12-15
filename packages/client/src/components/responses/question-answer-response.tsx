@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { apiReplyAnswerQuestion } from "../../api/api";
 import { AuthContext } from "../../context";
 import { getIconSVG } from "../../utils/icons";
-import { StatusMessage } from "../coding-assistant";
+import { StatusMessage } from "../status-message";
 import { ResponseFeedback } from "../response-feedback";
 import { responseToArrayWithKeywords } from "./keyword";
 

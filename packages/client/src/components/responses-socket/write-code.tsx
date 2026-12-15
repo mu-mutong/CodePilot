@@ -1,4 +1,3 @@
-import * as monaco from "monaco-editor";
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -6,7 +5,7 @@ import { apiInitFollowUp } from "../../api/api";
 import { AuthContext, SocketContext } from "../../context";
 import { getIconSVG } from "../../utils/icons";
 import { highlightCode } from "../../utils/utils";
-import { StatusMessage } from "../coding-assistant";
+import { StatusMessage } from "../status-message";
 import { ResponseFeedback } from "../response-feedback";
 import { FollowUp } from "./follow-up";
 import { PseudoCodeHoverable } from "./pseudo-code-hoverable";
@@ -63,7 +62,6 @@ export const WriteCodeResponse = (props: IProps) => {
 
     const [buttonText, setButtonText] = useState<string>("ask");
     const [status, setStatus] = useState<StatusMessage>(StatusMessage.OK);
-    const codeEl = useRef(null);
 
     const [meta, setMeta] = useState({
         id: props.data.id,
@@ -84,16 +82,6 @@ export const WriteCodeResponse = (props: IProps) => {
     const [followUps, setFollowUps] = useState(
         props.data.followUps ? props.data.followUps : []
     );
-
-    useEffect(() => {
-        if (codeEl.current) {
-            monaco.editor.colorizeElement(codeEl.current as HTMLElement, {
-                theme: "dark",
-                mimeType: "c",
-                tabSize: 4,
-            });
-        }
-    }, [codeEl]);
 
     if (props.stream && socket) {
         useEffect(() => {

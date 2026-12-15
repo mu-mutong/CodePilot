@@ -1,4 +1,3 @@
-import * as monaco from "monaco-editor";
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -27,17 +26,6 @@ interface IProps {
 
 export const KeywordExampleResponse = (props: IProps) => {
     const { context } = useContext(AuthContext);
-    const codeEl = useRef(null);
-
-    useEffect(() => {
-        if (codeEl.current) {
-            monaco.editor.colorizeElement(codeEl.current as HTMLElement, {
-                theme: "dark",
-                mimeType: "c",
-                tabSize: 4,
-            });
-        }
-    }, [codeEl]);
 
     return (
         <div className="question-from-code-container">
@@ -60,7 +48,7 @@ export const KeywordExampleResponse = (props: IProps) => {
                 </Fragment>
             </div>
             <div className="explain-code-content">Generated example code:</div>
-            <div className="question-code" ref={codeEl}>
+            <div className="question-code">
                 {props.data.code}
             </div>
             <div className="main-answer">

@@ -1,12 +1,11 @@
-import * as monaco from "monaco-editor";
-import { Fragment, useContext, useEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { apiInitFollowUp } from "../../api/api";
 import { AuthContext, SocketContext } from "../../context";
 import { getIconSVG } from "../../utils/icons";
 import { highlightCode } from "../../utils/utils";
-import { StatusMessage } from "../coding-assistant";
+import { StatusMessage } from "../status-message";
 import { ResponseFeedback } from "../response-feedback";
 import { FollowUp } from "./follow-up";
 import { PseudoCodeHoverable } from "./pseudo-code-hoverable";
@@ -304,18 +303,6 @@ const AskFromCodeContent = (props: IAskFromCodeContentProps) => {
         props.stream ? false : meta.finished
     );
 
-    const codeEl = useRef(null);
-
-    useEffect(() => {
-        if (codeEl.current) {
-            monaco.editor.colorizeElement(codeEl.current as HTMLElement, {
-                theme: "dark",
-                mimeType: "c",
-                tabSize: 4,
-            });
-        }
-    }, [codeEl]);
-
     if (props.stream && socket) {
         useEffect(() => {
             // begin streaming
@@ -374,7 +361,7 @@ const AskFromCodeContent = (props: IAskFromCodeContentProps) => {
                 </div>
 
                 {meta.code && (
-                    <div className="meta-static-code" ref={codeEl}>
+                    <div className="meta-static-code">
                         {meta.code.trim()}
                     </div>
                 )}

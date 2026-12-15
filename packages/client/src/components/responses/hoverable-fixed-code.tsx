@@ -1,4 +1,3 @@
-import * as monaco from "monaco-editor";
 import { useEffect, useRef, useState } from "react";
 
 import { highlightCode } from "../../utils/utils";
@@ -10,17 +9,6 @@ interface IProps {
 
 export const HoverableFixedCode = (props: IProps) => {
     const [hovering, setHovering] = useState(false);
-    const codeEl = useRef(null);
-
-    useEffect(() => {
-        if (codeEl.current) {
-            monaco.editor.colorizeElement(codeEl.current as HTMLElement, {
-                theme: "dark",
-                mimeType: "c",
-                tabSize: 4,
-            });
-        }
-    }, [codeEl]);
 
     return (
         <div
@@ -41,7 +29,6 @@ export const HoverableFixedCode = (props: IProps) => {
                         ? " hoverable-code-hovering"
                         : "")
                 }
-                ref={codeEl}
             >
                 {props.code}
             </span>

@@ -3,7 +3,7 @@ import TextArea from "react-textarea-autosize";
 
 import { getIconSVG } from "../../utils/icons";
 import { highlightCode } from "../../utils/utils";
-import { StatusMessage } from "../coding-assistant";
+import { StatusMessage } from "../status-message";
 
 interface IProps {
     suggestions: string[] | undefined;

@@ -5,7 +5,7 @@ import { apiInitFollowUp } from "../../api/api";
 import { AuthContext, SocketContext } from "../../context";
 import { getIconSVG } from "../../utils/icons";
 import { highlightCode } from "../../utils/utils";
-import { StatusMessage } from "../coding-assistant";
+import { StatusMessage } from "../status-message";
 import { ResponseFeedback } from "../response-feedback";
 import { HoverableExplainCode } from "../responses/hoverable-explain-code";
 import { FollowUp } from "./follow-up";
