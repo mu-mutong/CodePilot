@@ -231,3 +231,35 @@ export const apiGetAllStudentData = (token: string | null | undefined) =>
             Authorization: `Bearer ${token}`,
         },
     });
+
+export const apiGetAlerts = (
+    token: string | null | undefined,
+    limit = 50
+) =>
+    fetch(env.API_URL + `/api/admin/alerts?limit=${limit}`, {
+        method: "GET",
+        credentials: "include",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+        },
+    });
+
+export const apiHandleAlert = (
+    token: string | null | undefined,
+    id: string,
+    handled = true,
+    note = ""
+) =>
+    fetch(
+        env.API_URL + `/api/admin/alerts/${encodeURIComponent(id)}/handle`,
+        {
+            method: "POST",
+            credentials: "include",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ handled, note }),
+        }
+    );

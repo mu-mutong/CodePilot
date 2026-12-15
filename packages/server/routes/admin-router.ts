@@ -180,21 +180,21 @@ adminRouter.get("/response-average", async (req, res, next) => {
     const user = req.user as IUser;
 
     if (user.role === "admin") {
-        const average = await UserModel.aggregate([
-            {
-                $group: {
-                    _id: null,
-                    average: { $avg: { $size: "$responses" } },
-                },
-            },
+        /* 响应已拆到 responses 集合，按 userId 统计人均回答数 */
+        const perUser = await ResponseModel.aggregate([
+            { $group: { _id: "$userId", count: { $sum: 1 } } },
         ]);
 
-        if (average) {
-            res.json({
-                average: average[0].average,
-                success: true,
-            });
-        }
+        const average =
+            perUser.length > 0
+                ? perUser.reduce((sum: number, row: any) => sum + row.count, 0) /
+                  perUser.length
+                : 0;
+
+        res.json({
+            average,
+            success: true,
+        });
     } else {
         res.status(401).json({
             message: "unauthorized access to /admin/response-average",
@@ -209,18 +209,16 @@ adminRouter.get(
         const user = req.user as IUser;
 
         if (user.role === "admin") {
-            const histogram = await UserModel.aggregate([
+            /* 每个用户一条：按 responses 集合里的 userId 统计回答数 */
+            const histogram = await ResponseModel.aggregate([
+                { $group: { _id: "$userId", count: { $sum: 1 } } },
                 {
                     $group: {
-                        _id: { $size: "$responses" },
+                        _id: "$count",
                         count: { $sum: 1 },
                     },
                 },
-                {
-                    $sort: {
-                        _id: 1,
-                    },
-                },
+                { $sort: { _id: 1 } },
             ]);
 
             // hist2 to be bracketed by 0-9, 10-19, 20-29, 30-39, 40-49, 50-59, 60-69, 70-79, 80-89, 90-99, 100+
