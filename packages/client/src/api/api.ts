@@ -219,6 +219,19 @@ export const apiSetFeedback = (
         }),
     });
 
+export const apiDeleteResponse = (
+    token: string | null | undefined,
+    responseId: string
+) =>
+    fetch(env.API_URL + "/api/responses/" + encodeURIComponent(responseId), {
+        method: "DELETE",
+        credentials: "include",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+        },
+    });
+
 export const apiCheckCanUseToolbox = (token: string | null | undefined) =>
     fetch(env.API_URL + "/api/responses/can-use-toolbox", {
         method: "GET",

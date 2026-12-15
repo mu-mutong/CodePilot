@@ -270,6 +270,52 @@ responseRouter.get("/latest", verifyUser, async (req, res, next) => {
     });
 });
 
+/* 删除一轮记录（主记录及其独立子记录）；只能删自己的 */
+responseRouter.delete("/:id", verifyUser, async (req, res, next) => {
+    const userId = (req.user as IUser)._id;
+    const id = String(req.params.id || "");
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ success: false, message: "invalid id" });
+        return;
+    }
+
+    if (!(await ownsResponse(userId, id))) {
+        res.status(403).json({ success: false, message: "forbidden" });
+        return;
+    }
+
+    try {
+        /* 错误诊断的追问是独立记录，parentId 指向这一轮 */
+        const children = await ResponseModel.deleteMany({
+            userId: String(userId),
+            "data.parentId": id,
+        });
+        const deleted = await ResponseModel.findByIdAndDelete(id);
+
+        if (!deleted) {
+            res.status(404).json({ success: false, message: "not found" });
+            return;
+        }
+
+        /* 老数据还挂在 users.responses 里的话一起摘掉 */
+        await mongoose.connection
+            .collection("users")
+            .updateOne(
+                { _id: new mongoose.Types.ObjectId(String(userId)) },
+                { $pull: { responses: { _id: new mongoose.Types.ObjectId(id) } } }
+            );
+
+        res.json({
+            success: true,
+            id,
+            deletedFollowUps: children.deletedCount || 0,
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
 responseRouter.post("/set-feedback", verifyUser, async (req, res, next) => {
     const { rating, reason, responseId, followUpId } = req.body || {};
     if (

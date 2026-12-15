@@ -8,6 +8,7 @@ import React, {
 } from "react";
 
 import {
+    apiDeleteResponse,
     apiInitFollowUp,
     apiInitResponse,
     apiRecentResponses,
@@ -37,10 +38,10 @@ import {
 } from "./codepilot/text";
 import { highlightCode } from "./codepilot/code";
 import {
-    contentOfResponse,
-    entryOfType,
-    hasRestorableContent,
+    matchesQuery,
+    recordsToRounds,
 } from "./codepilot/history";
+import { downloadText, groupToMarkdown } from "./codepilot/export";
 import {
     CommentBox,
     InlineComposer,
@@ -242,6 +243,10 @@ export const CodePilotAssistant = () => {
     /* 历史记录：登录（或刷新页面）后，把自己数据库里的记录全部还原成对话流。
        默认折叠成一行问题，点开就是当时那份完整回答——不重新请求模型。 */
     const restoredFor = useRef<string | null>(null);
+    const [historyCursor, setHistoryCursor] = useState<string | null>(null);
+    const [historyHasMore, setHistoryHasMore] = useState(false);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const [search, setSearch] = useState("");
 
     useEffect(() => {
         let alive = true;
@@ -256,101 +261,12 @@ export const CodePilotAssistant = () => {
                     return;
                 }
 
-                const records = data.responses.filter(
-                    (it: any) =>
-                        entryOfType(it?.type) &&
-                        hasRestorableContent(it?.response)
-                );
-
-                /* 诊断的卡内追问是独立记录，只有 parentId 还指着一个能显示的
-                   主记录时才归到那个窗口里，否则自己占一个窗口 */
-                const usable = new Set(
-                    records.map((it: any) => String(it.id))
-                );
-
-                const next: Record<Entry, Round[]> = {
-                    ask: [],
-                    read: [],
-                    diag: [],
-                };
+                const { rounds: next, ratings: nextRatings } =
+                    recordsToRounds(data.responses);
                 const nextFolded: Record<string, boolean> = {};
-                const nextRatings: Record<string, number> = {};
-
-                records
-                    .slice()
-                    /* 服务端按时间倒序给的，翻过来才是「上旧下新」 */
-                    .reverse()
-                    .forEach((it: any) => {
-                        const entry = entryOfType(it.type) as Entry;
-                        const question =
-                            typeof it.question === "string"
-                                ? it.question.trim()
-                                : "";
-                        const parentId =
-                            typeof it.parentId === "string" &&
-                            usable.has(it.parentId)
-                                ? it.parentId
-                                : undefined;
-
-                        const round: Round = {
-                            id: String(it.id),
-                            mainId: parentId,
-                            reply: !!parentId,
-                            standalone: entry === "diag" && !!parentId,
-                            entry,
-                            question,
-                            /* 优先用学生当时提交的原始代码，老记录退回格式化后的 code */
-                            code:
-                                (typeof it.originalCode === "string" &&
-                                    it.originalCode.trim()) ||
-                                (typeof it.code === "string" && it.code.trim()) ||
-                                undefined,
-                            time: it.time ? new Date(it.time).getTime() : 0,
-                            stream: false,
-                            finished: true,
-                            ...contentOfResponse(it.response),
-                        };
-
-                        next[entry].push(round);
-
-                        const rating = Number(it?.feedback?.rating) || 0;
-                        if (rating > 0) nextRatings[round.id] = rating;
-
-                        (it.followUps || []).forEach((fu: any) => {
-                            const fuId = String(fu?.id || "");
-                            const fuQuestion =
-                                typeof fu?.question === "string"
-                                    ? fu.question.trim()
-                                    : "";
-                            if (!fuId || !fuQuestion) return;
-                            if (!hasRestorableContent(fu?.response)) return;
-
-                            const replyRound: Round = {
-                                id: fuId,
-                                mainId: round.id,
-                                reply: true,
-                                entry,
-                                question: fuQuestion,
-                                code: round.code,
-                                time: fu.time
-                                    ? new Date(fu.time).getTime()
-                                    : round.time,
-                                stream: false,
-                                finished: true,
-                                ...contentOfResponse(fu.response),
-                            };
-
-                            next[entry].push(replyRound);
-
-                            const fuRating = Number(fu?.feedback?.rating) || 0;
-                            if (fuRating > 0) {
-                                nextRatings[replyRound.id] = fuRating;
-                            }
-                        });
-                    });
 
                 /* 历史轮次一律折叠，只留问题那一行 */
-                ENTRIES.forEach((entry) => {
+                (Object.keys(next) as Entry[]).forEach((entry) => {
                     next[entry].forEach((round) => {
                         nextFolded[round.mainId || round.id] = true;
                     });
@@ -361,6 +277,8 @@ export const CodePilotAssistant = () => {
                 setRounds(next);
                 setFolded(nextFolded);
                 setRatings((prev) => ({ ...nextRatings, ...prev }));
+                setHistoryCursor(data.nextCursor || null);
+                setHistoryHasMore(!!data.hasMore);
             })
             .catch(() => {});
 
@@ -1239,6 +1157,113 @@ export const CodePilotAssistant = () => {
         }, 60);
     };
 
+    /** 加载更早的历史分页，按时间顺序并到当前列表前面 */
+    const loadMoreHistory = async () => {
+        const token = context?.token;
+        if (!token || !historyCursor || loadingMore) return;
+
+        setLoadingMore(true);
+        try {
+            const res = await apiRecentResponses(token, {
+                limit: 100,
+                before: historyCursor,
+            });
+            const data = await res.json();
+            if (!data?.success || !Array.isArray(data.responses)) return;
+
+            const page = recordsToRounds(data.responses);
+            setRounds((prev) => {
+                const next = { ...prev };
+                (["ask", "read", "diag"] as Entry[]).forEach((entry) => {
+                    const known = new Set(prev[entry].map((r) => r.id));
+                    const older = page.rounds[entry].filter(
+                        (r) => !known.has(r.id)
+                    );
+                    next[entry] = [...older, ...prev[entry]];
+                });
+                return next;
+            });
+            setFolded((prev) => {
+                const next = { ...prev };
+                (["ask", "read", "diag"] as Entry[]).forEach((entry) => {
+                    page.rounds[entry].forEach((r) => {
+                        const key = r.mainId || r.id;
+                        if (next[key] === undefined) next[key] = true;
+                    });
+                });
+                return next;
+            });
+            setRatings((prev) => ({ ...page.ratings, ...prev }));
+            setHistoryCursor(data.nextCursor || null);
+            setHistoryHasMore(!!data.hasMore);
+        } catch (error) {
+            /* 保留原游标，用户可再点一次 */
+        } finally {
+            setLoadingMore(false);
+        }
+    };
+
+    const exportGroup = (group: { id: string; main: Round; replies: Round[] }) => {
+        const markdown = groupToMarkdown(group.main, group.replies, lang);
+        const stamp = new Date(group.main.time || Date.now())
+            .toISOString()
+            .slice(0, 10);
+        downloadText(
+            `codepilot-${group.id.slice(0, 8)}-${stamp}.md`,
+            markdown
+        );
+        showToast(t("thread.exported"));
+    };
+
+    const deleteGroup = async (
+        entry: Entry,
+        group: { id: string; main: Round; replies: Round[] }
+    ) => {
+        const token = context?.token;
+        if (!token) return;
+        if (!window.confirm(t("thread.confirmDelete"))) return;
+
+        /* 正在生成的轮次先停掉，避免删完又收到流式片段 */
+        [group.main, ...group.replies]
+            .filter((r) => r.stream)
+            .forEach((r) => {
+                handlers.current.delete(r.id);
+                (socketRef.current || socket)?.emit("codex-cancel", {
+                    componentId: r.id,
+                });
+            });
+
+        try {
+            const res = await apiDeleteResponse(token, group.id);
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data?.success) {
+                showToast(t("thread.deleteFailed"));
+                return;
+            }
+
+            const ids = new Set<string>([
+                group.id,
+                group.main.id,
+                ...group.replies.map((r) => r.id),
+            ]);
+            setRounds((prev) => ({
+                ...prev,
+                [entry]: prev[entry].filter(
+                    (r) => !ids.has(r.id) && r.mainId !== group.id
+                ),
+            }));
+            setFolded((prev) => {
+                const next = { ...prev };
+                ids.forEach((id) => delete next[id]);
+                delete next[group.id];
+                return next;
+            });
+            showToast(t("thread.deleted"));
+        } catch (error) {
+            showToast(t("thread.deleteFailed"));
+        }
+    };
+
     /** 渲染一轮里的一条问答：主问题，或它下面的某条追问 */
     const renderTurn = (
         round: Round,
@@ -1806,6 +1831,27 @@ export const CodePilotAssistant = () => {
                                                     : "s",
                                         })}
                                     </div>
+                                    <div className="thread-search">
+                                        <input
+                                            className="thread-search-input"
+                                            type="search"
+                                            value={search}
+                                            placeholder={t("thread.searchPlaceholder")}
+                                            aria-label={t("thread.searchPlaceholder")}
+                                            onChange={(event) =>
+                                                setSearch(event.target.value)
+                                            }
+                                        />
+                                        {search && (
+                                            <button
+                                                type="button"
+                                                className="btn-chip"
+                                                onClick={() => setSearch("")}
+                                            >
+                                                {t("thread.searchClear")}
+                                            </button>
+                                        )}
+                                    </div>
                                     <div className="thread-actions">
                                         <button
                                             className="btn-chip"
@@ -1826,7 +1872,26 @@ export const CodePilotAssistant = () => {
                                         </button>                                    </div>
                                 </div>
 
-                                {groupsOf(entry).map((group, gIndex) => {
+                                {search.trim() &&
+                                    !groupsOf(entry).some((group) =>
+                                        matchesQuery(
+                                            [group.main, ...group.replies],
+                                            search
+                                        )
+                                    ) && (
+                                        <div className="thread-search-empty">
+                                            {t("thread.searchEmpty")}
+                                        </div>
+                                    )}
+                                {groupsOf(entry)
+                                    .map((group, gIndex) => ({ group, gIndex }))
+                                    .filter(({ group }) =>
+                                        matchesQuery(
+                                            [group.main, ...group.replies],
+                                            search
+                                        )
+                                    )
+                                    .map(({ group, gIndex }) => {
                                     const foldedNow = isFolded(group.id);
                                     const lastTurn =
                                         group.replies.length > 0
@@ -1883,6 +1948,28 @@ export const CodePilotAssistant = () => {
                                                         )}
                                                     </span>
                                                 )}
+                                                <span className="round-tools">
+                                                    <button
+                                                        type="button"
+                                                        className="round-tool"
+                                                        onClick={(event) => {
+                                                            event.stopPropagation();
+                                                            exportGroup(group);
+                                                        }}
+                                                    >
+                                                        {t("thread.exportBtn")}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="round-tool is-danger"
+                                                        onClick={(event) => {
+                                                            event.stopPropagation();
+                                                            deleteGroup(entry, group);
+                                                        }}
+                                                    >
+                                                        {t("thread.deleteBtn")}
+                                                    </button>
+                                                </span>
                                                 <span className="round-toggle">
                                                     {foldedNow
                                                         ? t("thread.expand")
@@ -1948,6 +2035,20 @@ export const CodePilotAssistant = () => {
                                         </div>
                                     );
                                 })}
+                                {historyHasMore && (
+                                    <div className="thread-more">
+                                        <button
+                                            type="button"
+                                            className="btn-chip"
+                                            disabled={loadingMore}
+                                            onClick={loadMoreHistory}
+                                        >
+                                            {loadingMore
+                                                ? t("thread.loadingMore")
+                                                : t("thread.loadMore")}
+                                        </button>
+                                    </div>
+                                )}
                             </div>
                         </div>
                     ))}
