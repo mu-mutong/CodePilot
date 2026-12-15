@@ -39,6 +39,13 @@ import {
     normalizeSuggestions,
 } from "./codepilot/text";
 import { highlightCode } from "./codepilot/code";
+
+/* 编辑器体积较大，只有点「编辑代码」时再加载 */
+const CodeEditor = React.lazy(() =>
+    import("./codepilot/code-editor").then((mod) => ({
+        default: mod.CodeEditor,
+    }))
+);
 import {
     matchesQuery,
     recordsToRounds,
@@ -1679,32 +1686,23 @@ export const CodePilotAssistant = () => {
                                 {entry !== "ask" && (
                                     <div className="code-area">
                                         {editing[entry] ? (
-                                            <div className="code-editor">
-                                                <div
-                                                    className="code-gutter"
-                                                    aria-hidden="true"
-                                                >
-                                                    {(codes[entry] || "")
-                                                        .split("\n")
-                                                        .map((_, index) => (
-                                                            <span key={index}>
-                                                                {index + 1}
-                                                            </span>
-                                                        ))}
-                                                </div>
-                                                <textarea
-                                                    className="code-textarea"
-                                                    aria-label={t("top.editCode")}
-                                                    spellCheck={false}
-                                                    value={codes[entry]}
-                                                    onChange={(e) =>
-                                                        setCodes((prev) => ({
-                                                            ...prev,
-                                                            [entry]:
-                                                                e.target.value,
-                                                        }))
+                                            <div className="code-editor code-editor-wrap">
+                                                <React.Suspense
+                                                    fallback={
+                                                        <div className="code-editor-loading" />
                                                     }
-                                                />
+                                                >
+                                                    <CodeEditor
+                                                        value={codes[entry] || ""}
+                                                        ariaLabel={t("top.editCode")}
+                                                        onChange={(value) =>
+                                                            setCodes((prev) => ({
+                                                                ...prev,
+                                                                [entry]: value,
+                                                            }))
+                                                        }
+                                                    />
+                                                </React.Suspense>
                                             </div>
                                         ) : (
                                             <div

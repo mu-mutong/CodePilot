@@ -26,6 +26,12 @@
         ]
     },
     "dependencies": {
+        "@codemirror/autocomplete": "^6.20.4",
+        "@codemirror/commands": "^6.11.2",
+        "@codemirror/lang-cpp": "^6.0.3",
+        "@codemirror/language": "^6.13.1",
+        "@codemirror/state": "^6.7.6",
+        "@codemirror/view": "^6.44.3",
         "@types/socket.io-client": "^3.0.0",
         "react-textarea-autosize": "^8.4.0",
         "socket.io-client": "^4.6.0",

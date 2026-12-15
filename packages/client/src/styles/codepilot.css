@@ -1876,3 +1876,27 @@ td code {
         gap: 6px;
     }
 }
+
+/* CodeMirror 编辑器容器：沿用原代码框的高度与暖色背景 */
+.code-editor-wrap {
+    display: block;
+    gap: 0;
+}
+
+.code-editor-cm {
+    width: 100%;
+    min-height: 232px;
+    font-size: 14px;
+}
+
+.code-editor-cm .cm-editor {
+    min-height: 232px;
+    background: transparent;
+}
+
+.code-editor-loading {
+    min-height: 232px;
+    width: 100%;
+    border-radius: 8px;
+    background: linear-gradient(90deg, rgba(255, 140, 66, 0.06), rgba(255, 209, 102, 0.12), rgba(255, 140, 66, 0.06));
+}
