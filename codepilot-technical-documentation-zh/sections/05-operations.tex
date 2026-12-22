@@ -1,0 +1,477 @@
+\section{运维维护手册}
+
+\subsection{系统要求}
+
+\subsubsection{硬件要求}
+
+\begin{longtable}{@{}p{2.2cm}p{2.8cm}p{2.8cm}p{7.4cm}@{}}
+\toprule
+\tabhead{组件} & \tabhead{最低配置} & \tabhead{推荐配置} & \tabhead{生产建议} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{组件} & \tabhead{最低配置} & \tabhead{推荐配置} & \tabhead{生产建议} \\
+\midrule
+\endhead
+CPU & 2 核 & 4 核 & 8 核及以上 \\
+内存 & 4 GB & 8 GB & 16 GB 及以上 \\
+存储 & 20 GB & 50 GB & 100 GB+ SSD \\
+网络 & 10 Mbps & 100 Mbps & 1 Gbps \\
+\bottomrule
+\end{longtable}
+
+\begin{quote}
+模型推理在 DeepSeek 一侧完成，本机主要承担 HTTP / WebSocket 连接、提示词组装与流式转发，因此 CPU 与内存压力不大。内存需为并发 Socket 连接与进程内频率限制缓存留出余量。
+\end{quote}
+
+\subsubsection{软件要求}
+
+\begin{longtable}{@{}p{2.6cm}p{3.5cm}p{9.1cm}@{}}
+\toprule
+\tabhead{组件} & \tabhead{版本} & \tabhead{说明} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{组件} & \tabhead{版本} & \tabhead{说明} \\
+\midrule
+\endhead
+操作系统 & Windows 10/11、Linux、macOS & 开发环境在 Windows 上以 Node 22 测试。 \\
+Node.js & 18+（已测试 v22.23.4） & 低于 18 的版本缺少 \code{fetch} 等能力。 \\
+npm & 随 Node 自带 & 仓库只使用 \code{package-lock.json}，不使用 yarn。 \\
+MongoDB & 4.4+（已测试 8.2） & 默认本地 \code{27017}；可关闭认证。 \\
+clang-format & 可选 & 代码理解与错误诊断会先格式化 C 代码；缺失时自动降级。 \\
+Nginx & 可选 & 生产环境用于 HTTPS 终止、静态资源与反向代理。 \\
+PM2 & 可选 & Node 进程守护与日志管理。 \\
+\bottomrule
+\end{longtable}
+
+\begin{quote}
+当前版本\textbf{不使用 Redis}，也不依赖 Monaco Editor；代码编辑器为按需加载的 CodeMirror 6。
+\end{quote}
+
+\subsection{安装与配置}
+
+\subsubsection{获取代码与安装依赖}
+
+\begin{lstlisting}[style=base,language=bash]
+git clone https://github.com/mu-mutong/CodePilot.git
+cd CodePilot
+npm ci          # exact install from package-lock.json (both workspaces)
+\end{lstlisting}
+
+说明：
+
+\begin{itemize}
+  \item 请使用 \code{npm ci}，不要使用 \code{npm install --workspaces}（后者会跳过根依赖，导致缺少 \code{lerna}）。
+  \item 不要运行 \code{yarn install}；仓库不使用 yarn。
+  \item 按工作区添加依赖，例如 \code{npm install <package> -w packages/server}。
+\end{itemize}
+
+\subsubsection{环境变量}
+
+\begin{lstlisting}[style=base,language=bash]
+cp packages/server/.env.example packages/server/.env
+cp packages/client/.env.example packages/client/.env
+\end{lstlisting}
+
+\textbf{\code{packages/server/.env} 中的必需键}
+
+\begin{longtable}{@{}p{5.0cm}p{10.2cm}@{}}
+\toprule
+\tabhead{变量} & \tabhead{说明} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{变量} & \tabhead{说明} \\
+\midrule
+\endhead
+\code{MONGODB\_URI} & MongoDB 连接串，默认 \code{mongodb://\allowbreak localhost:27017/\allowbreak CodePilot}。 \\
+\code{OPENAI\_API\_KEY} & DeepSeek API 密钥；只保存在此文件中，绝不写入代码或模板。 \\
+\code{OPENAI\_ORG\_ID} & DeepSeek 不使用，但代码会检查该键存在；\textbf{留空即可，但不要删除该行}。 \\
+\code{JWT\_SECRET} & 独立的 JWT 签名密钥，至少 16 个字符且不能与 \code{SESSION\_EXPIRY} 相同。 \\
+\code{REFRESH\_TOKEN\_SECRET} & 刷新令牌签名密钥。 \\
+\code{COOKIE\_SECRET} & 会话与 Cookie 签名密钥。 \\
+\code{SESSION\_EXPIRY} & 会话有效期（秒）。 \\
+\code{REFRESH\_TOKEN\_EXPIRY} & 刷新令牌有效期（秒）。 \\
+\code{PORT\_PREFIX} + \code{NODE\_APP\_INSTANCE} & 后端端口为两者的\textbf{字符串拼接}，默认 \code{"3000"} + \code{"1"} = \code{30001}。 \\
+\code{WHITELISTED\_DOMAINS} & 允许跨域的前端地址，逗号分隔。 \\
+\code{BASE\_URL} & 模型地址，默认 \code{https://api.deepseek.com}。 \\
+\bottomrule
+\end{longtable}
+
+\textbf{可选变量}
+
+\begin{longtable}{@{}p{6.0cm}p{9.2cm}@{}}
+\toprule
+\tabhead{变量} & \tabhead{说明} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{变量} & \tabhead{说明} \\
+\midrule
+\endhead
+\code{CODEX\_FIRST\_TOKEN\_TIMEOUT\_MS} & 首字超时（毫秒），默认 20000。 \\
+\code{CODEX\_TOTAL\_TIMEOUT\_MS} & 整轮超时（毫秒），默认 45000。 \\
+\code{CLANG\_FORMAT\_PATH} & clang-format 的绝对路径；为空时在 \code{PATH} 中查找。 \\
+\code{NODE\_ENV} & 开发环境为 \code{development}。 \\
+\bottomrule
+\end{longtable}
+
+\textbf{\code{packages/client/.env}}
+
+\begin{longtable}{@{}p{4.6cm}p{10.6cm}@{}}
+\toprule
+\tabhead{变量} & \tabhead{说明} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{变量} & \tabhead{说明} \\
+\midrule
+\endhead
+\code{VITE\_\allowbreak DEV\_\allowbreak API\_\allowbreak URL} & 开发环境后端地址，例如 \code{http://localhost:30001}。 \\
+\code{VITE\_PROD\_API\_URL} & 生产环境后端地址（构建时写入前端包）。 \\
+\bottomrule
+\end{longtable}
+
+缺少必需变量时，后端启动会抛出 \code{... not set in .env}；\code{JWT\_SECRET} 过短或与 \code{SESSION\_EXPIRY} 相同同样会阻止启动。缺少 \code{VITE\_\allowbreak DEV\_\allowbreak API\_\allowbreak URL} 时前端显示空白页并在控制台报错。
+
+\subsubsection{启动 MongoDB}
+
+\begin{itemize}
+  \item 本地开发请确保 \code{mongod} 正在运行，且 \code{MONGODB\_URI} 指向的实例可连通。
+  \item 后端无法连接数据库时会输出 \code{[Terminating] Error connecting to MongoDB} 并退出，不会监听端口。
+  \item 可用 \code{mongosh --eval "db.runCommand({ping:1})"} 或 \code{netstat -ano | findstr :27017} 检查。
+\end{itemize}
+
+\subsubsection{数据迁移}
+
+从旧版本升级（旧记录存放在 \code{users.responses} 下，学生班级曾保存在 \code{lastName} 中）时，执行一次迁移：
+
+\begin{lstlisting}[style=base,language=bash]
+cd packages/server
+npm run migrate
+\end{lstlisting}
+
+迁移脚本是幂等的：把旧记录的 \code{userId} 回填到 \code{responses} 集合，创建复合索引，并把学生 \code{lastName} 中保存的班级备注复制到新的 \code{className} 字段（输出字段 \code{classBackfilled} 报告更新的账号数；已有班级的账号不会被改动）。未执行迁移时，归属校验与历史查询会回退到兼容分支，但性能较低，且学生在记录被修正前没有班级。
+
+\subsubsection{初始账号与班级}
+
+\begin{itemize}
+  \item 学生与教师通过注册表单自助注册（或调用 \code{POST /api/auth/signup}，携带 \code{role}，学生另带 \code{className}）。
+  \item 管理员不能自助注册。请先注册一个普通账号，再提升：
+  \begin{lstlisting}[style=base,language=bash]
+mongosh "mongodb://localhost:27017/CodePilot" --eval \
+  'db.users.updateOne({username:"your-name"},{$set:{role:"admin"}})'
+  \end{lstlisting}
+  \item 教师初始班级列表为空。管理员登录后，在看板「教师与班级」卡片中分配班级，或调用 \code{POST /api/admin/update-user-classes}（\code{\{userId, classes\}}，最多 20 个班级）。
+\end{itemize}
+
+\subsection{开发运行与生产部署}
+
+\subsubsection{本地开发}
+
+\begin{lstlisting}[style=base,language=bash]
+npm run dev
+\end{lstlisting}
+
+日志应出现：
+
+\begin{lstlisting}[style=base]
+client:   vite v2.9.10 dev server running at:  http://localhost:3000/
+server:   Express server listening at http://localhost:30001
+\end{lstlisting}
+
+两个进程也可以分别启动（各开一个终端）：
+
+\begin{lstlisting}[style=base,language=bash]
+cd packages/server && ../../node_modules/.bin/ts-node -T server.ts
+cd packages/client && ../../node_modules/.bin/vite --port 3000
+\end{lstlisting}
+
+\begin{quote}
+在仓库根目录启动前端会找不到 \code{index.html}，请先进入 \code{packages/client}。
+\end{quote}
+
+\subsubsection{生产构建}
+
+\begin{lstlisting}[style=base,language=bash]
+npm run build --workspace client
+# output in packages/client/dist/: index.html and assets/* (main bundle, styles, lazy code-editor chunk)
+\end{lstlisting}
+
+服务端可直接用 \code{ts-node -T server.ts} 运行，也可用 \code{npm run build --workspace server} 构建后以 \code{node dist/server.js} 启动（注意 \code{start} 脚本会执行 \code{tsc} 并输出到 \code{dist/}）。
+
+\subsubsection{使用 PM2 守护进程}
+
+\begin{lstlisting}[style=base,language=bash]
+npm install -g pm2
+cd packages/server
+pm2 start server.ts --name "codepilot-server" --interpreter ts-node -- -T
+pm2 save
+pm2 startup
+\end{lstlisting}
+
+\begin{quote}
+当前版本的频率限制器、Socket 并发计数与高频提问缓存都位于进程内存，因此\textbf{建议单实例部署}。多实例需要共享存储或会话粘性，见第~\ref{sec:scaling} 节。
+\end{quote}
+
+\subsubsection{Nginx 反向代理（可选）}
+
+\begin{lstlisting}[style=base]
+server {
+    listen 80;
+    server_name yourdomain.com;
+
+    # Front-end static files
+    location / {
+        root /path/to/CodePilot/packages/client/dist;
+        try_files $uri $uri/ /index.html;
+    }
+
+    # REST API
+    location /api/ {
+        proxy_pass http://127.0.0.1:30001;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Socket.IO (requires Upgrade)
+    location /socket.io/ {
+        proxy_pass http://127.0.0.1:30001;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_read_timeout 75s;
+    }
+}
+\end{lstlisting}
+
+启用站点后执行 \code{nginx -t \&\& systemctl reload nginx}。生产环境还应配置 HTTPS 证书与安全响应头。
+
+\subsection{健康检查与自检}
+
+\begin{itemize}
+  \item 健康检查：\code{curl\allowbreak\ http://\allowbreak localhost:30001/\allowbreak healthz} 在进程与 MongoDB 都健康时返回 \code{\{"status":\allowbreak"ok",\allowbreak"db":\allowbreak"up",\allowbreak"uptime":\allowbreak...\}}；数据库故障返回 503。
+  \item 四步自检：
+  \begin{enumerate}
+    \item \code{curl -i http://localhost:30001/healthz} 返回 200；
+    \item \code{http://localhost:3000/login} 可打开并完成注册 / 登录；
+    \item 提一个概念问答，10 秒内显示正文、追问建议与评分条；
+    \item 页面右上角显示名字、头像与「退出登录」按钮，点击后返回登录页。
+  \end{enumerate}
+\end{itemize}
+
+\subsection{监控与日志}
+
+\subsubsection{日志}
+
+服务端向标准输出写入结构化 JSON 日志（PM2 会收集到 \code{\textasciitilde/.pm2/logs/}）：
+
+\begin{longtable}{@{}p{5.0cm}p{10.2cm}@{}}
+\toprule
+\tabhead{\code{evt}} & \tabhead{内容} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{\code{evt}} & \tabhead{内容} \\
+\midrule
+\endhead
+\code{startup} & 监听端口与 Node 版本。 \\
+\code{http} & 请求 ID、方法、路径、状态码、耗时与用户 ID（仅 \code{/api/*} 与 \code{/healthz}）。 \\
+\code{generation} & 用户、组件、类型、耗时、模型调用次数、提示词 / 补全 token 与截断标记。 \\
+\code{truncated} & 模型输出因长度被截断。 \\
+\code{unhandledRejection} / \code{uncaughtException} & 未捕获异常。 \\
+\code{shutdown} / \code{shutdown\_error} & 优雅关闭过程。 \\
+\bottomrule
+\end{longtable}
+
+每个 HTTP 响应都带 \code{x-request-id} 响应头，便于按 ID 关联日志。
+
+\subsubsection{监控建议}
+
+\begin{itemize}
+  \item 使用外部探针定期请求 \code{/healthz}，连续失败后告警。
+  \item 关注 \code{generation} 日志中的耗时与 token 用量，以及 \code{truncated} 事件数量。
+  \item 关注 429 / 5xx 比例与进程内存占用。
+  \item 可使用 PM2 内置监控：\code{pm2 status}、\code{pm2 logs codepilot-server}、\code{pm2 monit}。
+\end{itemize}
+
+\subsubsection{日志轮转}
+
+使用 PM2 时可安装 \code{pm2-logrotate}，或使用系统 \code{logrotate} 每日轮转、压缩并保留 14 天。
+
+\subsection{备份与恢复}
+
+\subsubsection{备份策略}
+
+\begin{longtable}{@{}p{4.0cm}p{3.0cm}p{8.2cm}@{}}
+\toprule
+\tabhead{类型} & \tabhead{频率} & \tabhead{内容} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{类型} & \tabhead{频率} & \tabhead{内容} \\
+\midrule
+\endhead
+数据库全量备份 & 每日（低峰时段） & \code{mongodump} 导出 \code{CodePilot} 数据库。 \\
+配置备份 & 变更时 & \code{.env} 模板与 Nginx 配置（密钥单独安全保存）。 \\
+部署前快照 & 每次升级前 & 数据库备份加当前版本记录。 \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{数据库备份脚本}
+
+\begin{lstlisting}[style=base,language=bash]
+#!/bin/bash
+BACKUP_DIR="/backup/codepilot"
+DATE=$(date +%Y%m%d_%H%M%S)
+mkdir -p "$BACKUP_DIR"
+mongodump --db CodePilot --out "$BACKUP_DIR/$DATE"
+tar -czf "$BACKUP_DIR/codepilot_$DATE.tar.gz" -C "$BACKUP_DIR/$DATE" .
+rm -rf "$BACKUP_DIR/$DATE"
+find "$BACKUP_DIR" -name "codepilot_*.tar.gz" -mtime +30 -delete
+echo "Backup completed: codepilot_$DATE.tar.gz"
+\end{lstlisting}
+
+Cron 示例（每日 02:00）：
+
+\begin{lstlisting}[style=base]
+0 2 * * * /usr/local/bin/backup-codepilot.sh >> /var/log/codepilot-backup.log 2>&1
+\end{lstlisting}
+
+\subsubsection{恢复}
+
+\begin{lstlisting}[style=base,language=bash]
+tar -xzf codepilot_20261222_020000.tar.gz -C /tmp/restore
+mongorestore --db CodePilot --drop /tmp/restore/CodePilot
+\end{lstlisting}
+
+恢复后重启后端并用 \code{/healthz} 验证；若恢复的是较旧的备份，刷新令牌与预警处理状态会回到备份时间点。
+
+\subsection{安全维护}
+
+\subsubsection{例行检查清单}
+
+\begin{itemize}[label={$\square$}]
+  \item \code{.env} 未被提交到仓库，\code{git status} 没有意外文件。
+  \item 模型 API 密钥有效，且只存在于服务端 \code{.env}。
+  \item \code{JWT\_SECRET}、\code{REFRESH\_TOKEN\_SECRET} 与 \code{COOKIE\_SECRET} 为各自独立的至少 16 位随机串。
+  \item \code{WHITELISTED\_DOMAINS} 只包含实际使用的前端地址。
+  \item 依赖更新后重新运行 \code{npm test}、\code{tsc} 与构建。
+  \item 每学期初核对教师账号及其分配班级（看板「教师与班级」卡片）。
+  \item 定期检查待处理 \code{alerts} 与高风险预警数量。
+  \item 验证数据库备份可恢复。
+  \item 检查磁盘、内存与日志占用。
+\end{itemize}
+
+\subsubsection{密钥与提交保护}
+
+\begin{itemize}
+  \item \code{.gitignore} 忽略所有 \code{.env*} 文件，只保留模板。
+  \item 克隆仓库后确认 \code{git config core.hooksPath} 为 \code{.githooks}；预提交钩子会阻止 \code{.env} 文件与疑似密钥。
+  \item 本地自检：\code{npm run check:secrets}；CI 的 \code{secrets} 任务会对跟踪文件再扫描一次。
+  \item 若密钥泄露：立即吊销并重新生成密钥 $\rightarrow$ 修复代码 $\rightarrow$ 从 Git 历史中移除泄露提交 $\rightarrow$ 更新 \code{.env} 并重启服务。只删除最新一次提交不足以抹除历史。
+\end{itemize}
+
+\subsubsection{令牌与密码策略}
+
+\begin{itemize}
+  \item 密码为 8--128 个字符，以加盐哈希存储。
+  \item 访问令牌有效期由 \code{SESSION\_EXPIRY} 控制；刷新令牌有效期由 \code{REFRESH\_TOKEN\_EXPIRY} 控制，每次刷新都会轮换令牌，使旧令牌失效。
+  \item 每个用户最多保留 5 个刷新令牌。
+  \item 失败登录（同一 IP + 用户名）限制为每 15 分钟 8 次；API 限制为每 IP 每分钟 600 次；生成限制为每用户每 5 分钟 30 次、每用户 2 个并发轮次、全站 25 个轮次。
+\end{itemize}
+
+\subsection{性能与扩展}
+\label{sec:scaling}
+
+\begin{itemize}
+  \item \textbf{索引。}\code{responses} 有用于游标分页历史的复合索引 \code{\{ userId: 1, time: -1 \}}；\code{users.username} 有唯一索引。
+  \item \textbf{响应裁剪。}历史接口省略 \code{raw} 字段，只返回渲染所需字段。
+  \item \textbf{前端分包。}CodeMirror 编辑器按需加载（生产构建约 429.75 KiB，gzip 140.79 KiB），首屏主包约 360.85 KiB（gzip 105.82 KiB），样式约 69.71 KiB（gzip 12.93 KiB）。
+  \item \textbf{缓存。}高频提问知识点按「范围 + 语言 + 班级范围」缓存 10 分钟，最多 40 条；同一键的并发请求合并为一次模型调用。
+  \item \textbf{看板查询。}每次请求解析一次班级范围，按班级列表查出学生 ID；随后每个查询使用 \code{userId: \{\$in: userIds\}}，在班级列表增长时仍保持选择性。
+  \item \textbf{频率限制。}内存频率限制器按窗口过期并定期清理，适合单进程部署。
+  \item \textbf{扩展说明。}多实例部署需要：
+  \begin{enumerate}
+    \item 在 Nginx 中启用基于 IP 的会话粘性（\code{ip\_hash}），或接入 Socket.IO Redis 适配器，使同一连接的握手与事件到达同一实例；
+    \item 用共享存储（如 Redis）替换内存频率限制器与高频提问缓存，或接受单实例限额；
+    \item 各实例共享同一个 MongoDB。
+  \end{enumerate}
+\end{itemize}
+
+\subsection{故障排查}
+
+\begin{longtable}{@{}p{4.2cm}p{4.2cm}p{6.8cm}@{}}
+\toprule
+\tabhead{现象} & \tabhead{可能原因} & \tabhead{处理方式} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{现象} & \tabhead{可能原因} & \tabhead{处理方式} \\
+\midrule
+\endhead
+后端日志只有 \code{[Terminating] Error connecting to MongoDB}，30001 无监听 & MongoDB 未启动或 URI 错误 & 启动 \code{mongod} 并检查 \code{MONGODB\_URI}。 \\
+后端启动抛出 \code{... not set in .env} & \code{.env} 缺少必需键（常见是删掉了 \code{OPENAI\_ORG\_ID} 行） & 按模板补齐所有键。 \\
+启动抛出 \code{JWT\_SECRET must be an independent secret} / \code{too short} & \code{JWT\_SECRET} 与 \code{SESSION\_EXPIRY} 相同或短于 16 个字符 & 使用独立的随机串。 \\
+\code{npm run dev} 报 \code{lerna: command not found} & 使用了 \code{npm install --workspaces} & 改用 \code{npm ci}。 \\
+前端空白，控制台报 \code{VITE\_DEV\_API\_URL not set in .env} & 缺少 \code{packages/client/.env} & 复制模板并填写后端地址。 \\
+登录无反应 / 请求被 CORS 拦截 & 前端地址不在白名单 & 把前端地址加入 \code{WHITELISTED\_DOMAINS} 并重启。 \\
+登录返回 403 \code{RoleMismatch} & 账号角色与所选门户不匹配 & 在登录表单切换门户（教师门户接受 teacher 与 admin，学生门户接受 student）后重试。 \\
+注册返回 400 \code{ClassError} & 学生账号未提交 \code{className} & 在注册表单填写班级，或在请求中发送 \code{className}。 \\
+注册返回 400 \code{RoleError} & \code{role} 既不是 \code{student} 也不是 \code{teacher} & 只有学生与教师可自助注册；管理员另行提升。 \\
+教师看板为空或返回 403 \code{Class access required} & 该教师未分配班级，或请求的班级不在分配范围内 & 由管理员在「教师与班级」卡片分配班级后刷新。 \\
+提问一直转圈 & 后端未监听、Socket 握手失败或模型密钥无效 & 检查 \code{/healthz}、浏览器控制台与服务端日志。 \\
+回答提示「模型响应超时」 & 模型侧延迟高或网络异常 & 检查 \code{CODEX\_*\_TIMEOUT\_MS} 设置与模型服务状态，稍后重试。 \\
+API 返回 429 & 触发频率限制 & 等待 \code{Retry-After} 秒后重试；排查异常请求突发。 \\
+API 返回 413 & 请求体超过 512 KB & 缩短代码或问题。 \\
+生成的回答在历史中看不到 & 记录未完成（空壳会被过滤） & 检查服务端日志 \code{codex request failed} 并重新生成。 \\
+看板高频提问返回 502 & 模型调用失败或输出无法解析 & 检查 \code{frequent topics failed} 日志，稍后点击「重试」。 \\
+多实例时登录状态或生成事件异常 & Socket 未粘性 / 频率限制未共享 & 配置会话粘性或改用单实例。 \\
+\bottomrule
+\end{longtable}
+
+\subsection{升级流程}
+
+\begin{lstlisting}[style=base,language=bash]
+# 1. Backup
+mongodump --db CodePilot --out /backup/pre-update/$(date +%Y%m%d_%H%M%S)
+
+# 2. Pull code and install dependencies
+git pull origin main
+npm ci
+
+# 3. Run migration (if the release includes data migration)
+cd packages/server && npm run migrate && cd ../..
+
+# 4. Type check, test and build
+npx tsc --noEmit -p packages/server/tsconfig.json
+npx tsc --noEmit -p packages/client/tsconfig.json
+npm test
+npm run check:secrets
+npm run build --workspace client
+
+# 5. Restart and verify
+pm2 restart codepilot-server
+curl http://localhost:30001/healthz
+\end{lstlisting}
+
+\subsection{部署拓扑}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{fig-deployment.png}
+  \caption{部署拓扑。}
+  \label{fig:deployment-ops}
+\end{figure}
+
+\subsection{联系方式与支持}
+
+\begin{itemize}
+  \item 仓库：\code{https://github.com/mu-mutong/CodePilot}
+  \item 问题反馈：通过仓库 issues 提交，附上时间、现象、请求 ID 与相关日志（不要粘贴 API 密钥或 \code{.env} 内容）。
+  \item 紧急情况：先保留日志；必要时停止服务并从最近的备份恢复。
+\end{itemize}

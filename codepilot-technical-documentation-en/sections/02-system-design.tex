@@ -1,0 +1,573 @@
+\section{System Design Document}
+
+\subsection{Architecture Overview}
+
+\subsubsection{Design Principles}
+
+\begin{enumerate}
+  \item \textbf{Streaming first.} The model generates while the client renders. The parser splits fields incrementally on the marker protocol instead of waiting for the full text.
+  \item \textbf{Non-blocking side path.} Question classification (on-topic, off-topic, sensitive) runs asynchronously in the background. Its failure or timeout never affects answer generation.
+  \item \textbf{Failure isolation.} An exception in one generation affects only that round, and the process stays alive. Every generation can be cancelled and has timeouts.
+  \item \textbf{Server-side proxy.} The model key exists only on the server, and every model call passes through the server.
+  \item \textbf{Ownership and minimal exposure.} Response reads and writes verify ownership. History endpoints return only the fields needed for rendering, never the raw prompt or raw reply.
+  \item \textbf{Lazy loading.} The code editor is an independent chunk loaded on demand, keeping the initial bundle small.
+  \item \textbf{Role-aware data scope.} Accounts are separated into students (one class) and staff (teachers with assigned classes, administrators with whole-school access). The class scope is resolved once per dashboard request and applied to every query, so a teacher can never read another class's data even by crafting a request.
+\end{enumerate}
+
+\subsubsection{Overall Architecture}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-architecture.png}
+  \caption{Overall system architecture.}
+  \label{fig:architecture-sdd}
+\end{figure}
+
+\begin{longtable}{@{}p{2.4cm}p{5.4cm}p{7.8cm}@{}}
+\toprule
+\tabhead{Layer} & \tabhead{Components} & \tabhead{Responsibilities} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Layer} & \tabhead{Components} & \tabhead{Responsibilities} \\
+\midrule
+\endhead
+Client & React 18 SPA (Vite, TypeScript) & Login and sign-up with a student / teacher portal, three-entry workspace, streaming threads and ratings, history search and export, role-aware teaching dashboard, Chinese/English switch. \\
+Transport & Express REST, Socket.IO & REST handles authentication, record initialisation, history, ratings and staff APIs. Socket.IO handles generation events and streaming replies. \\
+Server & Routes, socket handler, entry handlers, parser, question guard, frequent-topic service, rate limiter, account and class-scope utilities & Identity, portal, ownership and class-scope checks, quota control, prompt assembly, model calls, marker parsing, persistence and alert records. \\
+Data & MongoDB & Three collections: \code{users} (with \code{role}, \code{className} and \code{classes}), \code{responses} and \code{alerts}. \\
+External & DeepSeek API & \code{deepseek-chat} streaming chat completions and frequent-topic distillation. \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Repository Structure}
+
+\begin{lstlisting}[style=base]
+CodePilot/
+|-- packages/
+|   |-- client/                      # Vite + React + TypeScript
+|   |   |-- src/
+|   |   |   |-- api/{api.ts,admin-api.ts,socket.ts}
+|   |   |   |-- components/codepilot-assistant.tsx   # three-entry workspace
+|   |   |   |-- components/navigation.tsx            # layout navigation (dashboard link, sign out)
+|   |   |   |-- components/codepilot/               # widgets, history, text, export, code-editor
+|   |   |   |-- components/admin-dashboard.tsx       # teaching dashboard (highlights, topics, teachers)
+|   |   |   |-- components/dashboard-utils.ts        # pure dashboard helpers, CSV, date ranges
+|   |   |   |-- i18n/{dictionary.ts,index.tsx}       # bilingual dictionary and context
+|   |   |   |-- routes/                              # login (student/teacher portal), home, dashboard, analyze, summary, response
+|   |   |   `-- styles/                              # codepilot.css, admin.css, ...
+|   |   `-- tests/                                   # client unit tests
+|   `-- server/                      # Express + Socket.IO + TypeScript
+|       |-- server.ts                # entry, middleware, routes, health check, graceful shutdown
+|       |-- routes/                  # login-router, response-router, admin-router, codex-router
+|       |-- sockets/                 # socket-handler, question-guard, codex-reader, handlers/*
+|       |-- codex-prompts/           # prompts and shared/{parsers,language,agents}.ts
+|       |-- services/frequent-topics.ts   # cleaning, distillation and cache
+|       |-- utils/                   # env, strategy, rate-limit, ownership, codex-stream, frequent-topics, accounts, class-scope
+|       |-- models/                  # user, response, alert
+|       |-- scripts/migrate-user-responses.ts
+|       `-- tests/                   # server unit tests
+|-- scripts/check-secrets.mjs        # secret scan
+|-- .github/workflows/ci.yml         # CI: secret scan / server / client
+`-- .githooks/pre-commit             # blocks .env and secrets before commit
+\end{lstlisting}
+
+\subsubsection{Technology Stack}
+
+\begin{longtable}{@{}p{2.7cm}p{4.4cm}p{2.6cm}p{5.6cm}@{}}
+\toprule
+\tabhead{Layer} & \tabhead{Technology} & \tabhead{Version} & \tabhead{Purpose} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Layer} & \tabhead{Technology} & \tabhead{Version} & \tabhead{Purpose} \\
+\midrule
+\endhead
+Front end & React & 18.1 & Single-page application and hooks-based state. \\
+Build & Vite & 2.9.10 & Development server and production build. \\
+Language & TypeScript & 4.7 server / 4.4 client & Type checking across the stack. \\
+Editor & CodeMirror 6 & 6.x & Lazy-loaded C editor with syntax highlighting, line numbers and bracket matching. \\
+Routing & React Router & 6.3 & Page routes and admin route guards. \\
+Realtime & Socket.IO (client/server) & 4.6 & Generation events and streaming replies. \\
+Server & Express & 4.18 & REST API. \\
+Runtime & Node.js & 18+ (tested 22.23.4) & Asynchronous I/O. \\
+Auth & Passport, jsonwebtoken, passport-local-mongoose & --- & Password hashing, JWT and refresh-token rotation. \\
+Database & MongoDB with Mongoose & 6.3.6 & Document store and modelling. \\
+Model & OpenAI Node SDK to DeepSeek & SDK 4.x/5.x & \code{baseURL = https://api.deepseek.com}, model \code{deepseek-chat}. \\
+Testing & Node built-in \code{node:test} with ts-node & --- & No extra test framework; tests do not touch the database or model. \\
+Tooling & Lerna with npm workspaces & Lerna 5 & Monorepo with \code{package-lock.json}. \\
+CI & GitHub Actions & --- & Secret scan, server and client jobs. \\
+\bottomrule
+\end{longtable}
+
+\noindent Note: Redis, Nginx reverse proxying and Monaco Editor from the earlier design are not used in the current version. Rate limiting and the frequent-topic cache are in-process structures. Nginx is presented only as an optional deployment component in the Operations Manual.
+
+\subsection{Module Design}
+
+\subsubsection{Server Modules}
+
+\begin{longtable}{@{}p{2.6cm}p{5.2cm}p{7.8cm}@{}}
+\toprule
+\tabhead{Module} & \tabhead{File} & \tabhead{Responsibilities} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Module} & \tabhead{File} & \tabhead{Responsibilities} \\
+\midrule
+\endhead
+Process entry & \code{server.ts} & MongoDB connection, CORS, request IDs and access logs, session, \code{/healthz}, body limits, API rate limit, route mounting, Socket.IO setup, graceful shutdown and uncaught exception handling. \\
+Environment & \code{utils/env.ts} & Reads \code{.env} and validates required keys; \code{JWT\_SECRET} must be at least 16 characters and must differ from \code{SESSION\_EXPIRY}. \\
+Auth routes & \code{routes/login-router.ts} & Sign-up (role and class validation), login (portal matching), token refresh, logout and current user; failed-login counting and IP rate limits. \\
+Auth strategy & \code{utils/strategy.ts} & JWT signing and verification, \code{verifyUser}, \code{requireAdmin}, \code{requireStaff} (admin or teacher), refresh-cookie options. \\
+Account rules & \code{utils/accounts.ts} & Pure helpers: sign-up role normalisation, class-name normalisation, teacher class-list normalisation, portal-to-role matching and \code{isStaffRole}. \\
+Class scope & \code{utils/class-scope.ts} & Pure helpers: \code{resolveScopeClasses} turns role, assigned classes and a requested class into an effective class scope; \code{scopeCacheKey} builds the cache key used by frequent topics. \\
+Response routes & \code{routes/response-router.ts} & Initialise main and follow-up records, cursor-paginated history, delete, rating and toolbox permission query. \\
+Admin routes & \code{routes/admin-router.ts} & Staff dashboard endpoints narrowed by class scope: usage, type histogram, high/low-rated answers, alerts, frequent topics, classes and teacher class assignment, CSV raw data, plus admin-only research annotation endpoints. \\
+Socket handler & \code{sockets/socket-handler.ts} & Handshake auth, type and payload validation, ownership, concurrency and frequency quotas, cancellation, dispatch by type, error isolation and usage logs. \\
+Streaming reader & \code{sockets/codex-reader.ts}, \code{utils/codex-stream.ts} & Streaming model call, first-token and total timeouts, external cancellation, incremental parse callbacks and token accounting. \\
+Entry handlers & \code{sockets/\allowbreak handlers/\allowbreak \{ask,\allowbreak explain,\allowbreak fix,\allowbreak write\}.ts} & Multi-stage prompt orchestration per entry: main answer, optional pseudocode, suggested follow-ups, persistence. \\
+Prompts and parser & \code{codex-prompts/\allowbreak*}, \code{shared/\allowbreak \{parsers,\allowbreak language,\allowbreak agents\}.ts} & Prompt templates, Chinese/English output rules, answer marker parser, C formatting and comment cleanup. \\
+Question guard & \code{sockets/question-guard.ts} & Three-way classification (keyword pre-screen plus model classifier), sensitive alert records with deduplication, suggestion anchoring. \\
+Frequent topics & \code{services/frequent-topics.ts}, \code{utils/\allowbreak frequent-topics.ts} & Date-range normalisation, question cleaning and deduplication, class-scoped user filter, prompt construction, result parsing, 10-minute cache per range + language + class scope and in-flight merging. \\
+Models & \code{models/\allowbreak \{user,\allowbreak response,\allowbreak alert\}.ts} & Collection schemas and indexes (\code{users.className}, \code{users.classes}, role enum). \\
+Utilities & \code{utils/ownership.ts}, \code{utils/rate-limit.ts} & Response ownership check, type whitelist with \code{-vN} suffix support, in-memory rate limiter. \\
+Migration & \code{scripts/\allowbreak migrate-\allowbreak user-\allowbreak responses.ts} & Backfills \code{userId} from legacy \code{users.responses} records into the \code{responses} collection and copies the class note kept in a student's \code{lastName} into \code{className}. \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Client Modules}
+
+\begin{longtable}{@{}p{2.6cm}p{5.2cm}p{7.8cm}@{}}
+\toprule
+\tabhead{Module} & \tabhead{File} & \tabhead{Responsibilities} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Module} & \tabhead{File} & \tabhead{Responsibilities} \\
+\midrule
+\endhead
+App entry & \code{main.tsx} & Routes, \code{RequireAuth} guard, periodic session refresh and socket reuse. \\
+Workspace & \code{components/\allowbreak codepilot-\allowbreak assistant.tsx} & Entry switching, streaming rounds, stop/retry, follow-ups, ratings, history search/pagination/export/delete, keyboard access, top-right dashboard link (admin or teacher) and sign-out button. \\
+Navigation & \code{components/navigation.tsx} & Shared layout navigation: language switch, dashboard link for staff roles and the sign-out action (clear session, disconnect socket, go to \code{/login}). \\
+Widgets and helpers & \code{components/\allowbreak codepilot/\allowbreak \{widgets,\allowbreak history,\allowbreak text,\allowbreak export,\allowbreak code,\allowbreak code-editor,\allowbreak clipboard,\allowbreak types\}} & Answer cards, history-to-round conversion, text escaping and rendering, Markdown export, CodeMirror wrapper and clipboard helper. \\
+Dashboard & \code{components/\allowbreak admin-\allowbreak dashboard.tsx}, \code{dashboard-utils.ts} & KPIs, active users, type mix, high/low-rated answers card (range and class filters, export), frequent-topic card (class filter), alert handling, teacher class card (admin) and CSV export. \\
+i18n & \code{i18n/\allowbreak \{dictionary,\allowbreak index\}.tsx} & Chinese/English dictionaries, \code{LangProvider}, \code{useLang} and \code{localStorage} persistence. \\
+API wrappers & \code{api/\{api,admin-api,socket\}.ts} & REST requests (login/sign-up with portal and class, highlights, classes, teachers, class assignment) and Socket.IO connection. \\
+Pages & \code{routes/\allowbreak \{login-page,\allowbreak home-page,\allowbreak dashboard-page,\allowbreak analyze-page,\allowbreak summary-page,\allowbreak response-page\}.tsx} & Login/sign-up with the student/teacher portal switch, workspace, dashboard and admin research pages. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Data Design}
+
+\subsubsection{Data Model}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-data-model.png}
+  \caption{MongoDB document model: users, responses and alerts.}
+  \label{fig:data-model}
+\end{figure}
+
+Three collections are used. \code{users} stores accounts, roles, the student's class or the teacher's assigned classes, toolbox and research flags and the list of refresh tokens. \code{responses} stores one document per round, including the question, code, original code, language, parsed structured answer, in-round follow-ups, rating and manual annotation slots. \code{alerts} stores sensitive-question records for the teacher dashboard.
+
+\subsubsection{\code{users} Collection}
+
+\begin{longtable}{@{}p{3.6cm}p{3.0cm}p{8.4cm}@{}}
+\toprule
+\tabhead{Field} & \tabhead{Type} & \tabhead{Description} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Field} & \tabhead{Type} & \tabhead{Description} \\
+\midrule
+\endhead
+\code{\_id} & ObjectId & Primary key. \\
+\code{username} & String & Unique, indexed; 3--32 letters, digits, underscore, dot or hyphen. \\
+\code{salt}, \code{hash} & String & Password salt and hash generated by \code{passport-local-mongoose}. \\
+\code{firstName}, \code{lastName} & String & Display name. The class is no longer stored in \code{lastName}; the migration copies legacy values into \code{className}. \\
+\code{role} & String & \code{admin}, \code{teacher}, \code{student} or legacy \code{user}; defaults to \code{student}. \\
+\code{className} & String & The student's class (up to 50 characters, required at sign-up for students). Empty for teachers and administrators. \\
+\code{classes} & [String] & Classes assigned to a teacher by an administrator (deduplicated, up to 20). Empty for students. \\
+\code{canUseToolbox} & Boolean & Toolbox availability flag. \\
+\code{generating} & Boolean & Generation state flag. \\
+\code{participateInResearch} & Boolean & Research participation flag. \\
+\code{refreshToken} & Array & Issued refresh tokens; at most five are retained. \\
+\code{createdAt}, \code{updatedAt} & Date & Timestamps. \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{\code{responses} Collection}
+
+\begin{longtable}{@{}p{4.0cm}p{2.2cm}p{8.8cm}@{}}
+\toprule
+\tabhead{Field} & \tabhead{Type} & \tabhead{Description} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Field} & \tabhead{Type} & \tabhead{Description} \\
+\midrule
+\endhead
+\code{\_id} & ObjectId & Primary key. \\
+\code{userId} & String & Owner student; compound index \code{\{ userId: 1, time: -1 \}}. \\
+\code{type} & String & Answer type such as \code{ask-question-v2}, \code{explain-code-v2} or \code{help-fix-code-v2}. \\
+\code{time} & Date & Creation time. \\
+\code{data.question} & String & Student question, including the question asked with code in Code Reading and Error Diagnosis. \\
+\code{data.code}, \code{data.originalCode} & String & Formatted code and the code as submitted. \\
+\code{data.lang} & String & Output language used at generation time (\code{zh}/\code{en}). \\
+\code{data.parentId} & String & Parent record ID when an Error Diagnosis follow-up is stored as a separate record. \\
+\code{data.response} & Object & Parsed structured answer (\code{answer}, \code{explanation}, \code{sections}, \code{lines}, \code{rawCode}, \code{pseudo}, \code{suggestions}, ...). \\
+\code{followUps[]} & Array & In-round follow-ups: \code{id}, \code{time}, \code{question}, \code{response}, \code{feedback}, \code{finished}. \\
+\code{feedback} & Object & Main-question rating: \code{rating} (1--5), \code{reason} (up to 500 characters), \code{time}. \\
+\code{analysis}, \code{analysis2}, \code{analysis3} & Object & Manual research annotation slots: \code{likertScales}, \code{notes}, \code{analyzed}, \code{admin}, \code{time}. \\
+\code{finished} & Boolean & Whether generation completed. \\
+\code{tags[]}, \code{canUseInResearch} & Array / Boolean & Research tags and research usability flag. \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{\code{alerts} Collection}
+
+\begin{longtable}{@{}p{5.4cm}p{9.6cm}@{}}
+\toprule
+\tabhead{Field} & \tabhead{Description} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Field} & \tabhead{Description} \\
+\midrule
+\endhead
+\code{time}, \code{userId}, \code{userName}, \code{username} & Time and student information. \\
+\code{type}, \code{entry} & Record type and entry (\code{ask}, \code{read} or \code{diag}). \\
+\code{question} & Student's original words (truncated to 500 characters). \\
+\code{category}, \code{level} & Category label and risk level (\code{high} or \code{medium}). \\
+\code{reason} & Matched keyword or the reason given by the model. \\
+\code{responseId}, \code{followUpId}, \code{mainId} & Links back to the answer and follow-up for review. \\
+\code{handled}, \code{handledBy}, \code{handledAt}, \code{note} & Teacher handling status, handler, time and note. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Interface Design}
+
+\subsubsection{Authentication API (\code{/api/auth})}
+
+\begin{longtable}{@{}p{1.2cm}p{3.2cm}p{4.4cm}p{3.6cm}p{2.6cm}@{}}
+\toprule
+\tabhead{Method} & \tabhead{Path} & \tabhead{Purpose} & \tabhead{Request Body} & \tabhead{Response} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Method} & \tabhead{Path} & \tabhead{Purpose} & \tabhead{Request Body} & \tabhead{Response} \\
+\midrule
+\endhead
+POST & \code{/signup} & Register (student or teacher portal) & \code{\{username, password, firstName, lastName?, role?, className?\}} & \code{\{success, token, user\}} and refresh cookie; 400 \code{RoleError} / \code{ClassError} \\
+POST & \code{/login} & Sign in (portal must match the role) & \code{\{username, password, role?\}} & \code{\{success, token, user\}} and refresh cookie; 403 \code{RoleMismatch} on portal mismatch \\
+POST & \code{/refreshToken} & Refresh access token (rotates refresh token) & Cookie & \code{\{success, token, user\}} \\
+GET & \code{/logout} & Sign out and remove current refresh token & Bearer JWT & \code{\{success\}} \\
+GET & \code{/me} & Current user & Bearer JWT & \code{\{user\}} \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Response API (\code{/api/responses})}
+
+\begin{longtable}{@{}p{1.6cm}p{4.0cm}p{9.4cm}@{}}
+\toprule
+\tabhead{Method} & \tabhead{Path} & \tabhead{Purpose} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Method} & \tabhead{Path} & \tabhead{Purpose} \\
+\midrule
+\endhead
+POST & \code{/init-response} & Create an empty record and return \code{\{id\}}. The type whitelist accepts an optional \code{-vN} suffix. \\
+POST & \code{/init-follow-up} & Append a follow-up slot to a main record after checking ownership and the current follow-up count. \\
+GET & \code{/latest?limit=\&before=} & Cursor-paginated history returning \code{\{responses, nextCursor, hasMore\}}; filters empty shells and empty follow-ups. \\
+DELETE & \code{/:id} & Delete one of the caller's rounds and its standalone child records (follow-ups whose \code{data.parentId} points to it). \\
+POST & \code{/set-feedback} & Submit a 1--5 rating and optional comment for a main question or follow-up. \\
+GET & \code{/can-use-toolbox} & Query the caller's toolbox permission. \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Staff API (\code{/api/admin}, administrators and teachers)}
+
+Every route below passes \code{verifyUser + requireStaff} (admin or teacher). Dashboard data routes then resolve the caller's class scope (see ``Role and class scope'' below); research annotation and raw-data endpoints keep their own administrator-only check.
+
+\begin{longtable}{@{}p{1.2cm}p{6.2cm}p{7.6cm}@{}}
+\toprule
+\tabhead{Method} & \tabhead{Path} & \tabhead{Purpose} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Method} & \tabhead{Path} & \tabhead{Purpose} \\
+\midrule
+\endhead
+POST & \code{/update-user-role} & Change a user's role (administrator only). \\
+GET & \code{/classes} & Classes available to the caller: every student class for an administrator, the assigned classes for a teacher. \\
+GET & \code{/teachers} & Teacher accounts with their assigned classes (administrator only). \\
+POST & \code{/update-user-classes} & Assign classes to a teacher account, \code{\{userId, classes\}} (administrator only; target must be a teacher). \\
+GET & \code{/get-student-usage-data} & Per-student counts of each answer type, including \code{className}. \\
+GET & \code{/type-count-histogram} & Answer-type histogram. \\
+GET & \code{/average-rating-type} & Average rating per type over the last 10 days (kept for compatibility; no longer shown on the dashboard). \\
+GET & \code{/response-count} & Total, rated and commented counts. \\
+GET & \code{/response-count-histogram}, \code{/response-average} & Distribution of answers per student and mean answers per student. \\
+GET & \code{/feedback-highlights?\allowbreak from=\allowbreak\&to=\allowbreak\&class=\allowbreak\&full=} & High- and low-rated answers: up to 3 per group, or up to 300 per group with \code{full=1}. \\
+GET & \code{/alerts?handled=false\&limit=} & Alert list with pending and high-risk counts (teachers see their classes only). \\
+POST & \code{/alerts/:id/handle} & Mark an alert handled or unhandled and store a note (teacher must own the class). \\
+GET & \code{/frequent-topics?\allowbreak from=\allowbreak\&to=\allowbreak\&lang=\allowbreak\&class=\allowbreak\&refresh=} & Frequent question topics (default last 7 days, up to 366 days, optional class filter, 10-minute cache per scope). \\
+GET & \code{/get-all-student-data}, \code{/recent-responses/:limit}, etc. & Raw data and research annotation endpoints (administrator only). \\
+GET & \code{/get-all-responses-raw-data} & Raw responses used for CSV export. \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Role and Class Scope}
+
+Dashboard authorisation is split into two pure steps so that it can be unit-tested without a database:
+
+\begin{itemize}
+  \item \code{canUsePortal(role, portal)} decides whether an account may sign in through the chosen portal: the teacher portal accepts \code{teacher} and \code{admin}; the student portal accepts \code{student} and legacy \code{user}; an omitted portal (old clients, scripts) is not restricted.
+  \item \code{resolveScopeClasses(role, userClasses, requestedClass)} turns the caller into an effective class scope. An administrator gets \code{null} (whole school) when no class is requested and \code{[class]} otherwise. A teacher gets all assigned classes when none is requested, the single requested class if it is among them, and a rejection otherwise. Any other role is rejected.
+\end{itemize}
+
+In the router, \code{resolveScope} applies that decision and then resolves the students in scope with \code{UserModel.find(\{className: \{\$in: classes\}\}).select("\_id")}. The resulting \code{userId} list is merged into every query as \code{userId: \{\$in: userIds\}} on \code{responses} and \code{alerts}, and as \code{className: \{\$in: classes\}} on user lookups. A teacher with an empty class list therefore receives empty statistics instead of an error, and a request for a class outside the assignment returns 403 \code{Class access required}. \code{scopeCacheKey(classes)} maps the scope to a stable string (\code{all}, \code{none}, or the sorted class names) used in the frequent-topic cache key.
+
+\subsubsection{Socket.IO Events}
+
+\begin{longtable}{@{}p{2.2cm}p{3.0cm}p{4.4cm}p{5.4cm}@{}}
+\toprule
+\tabhead{Direction} & \tabhead{Event} & \tabhead{Payload} & \tabhead{Purpose} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Direction} & \tabhead{Event} & \tabhead{Payload} & \tabhead{Purpose} \\
+\midrule
+\endhead
+Client $\rightarrow$ server & \code{codex} & \code{\{type, id, data, lang\}} & Start one generation; \code{type} is \code{ask-question}, \code{explain-code}, \code{fix-code} or a \code{-reply} variant. \\
+Client $\rightarrow$ server & \code{codex-cancel} & \code{\{componentId\}} & Cancel a generation owned by the caller. \\
+Server $\rightarrow$ client & \code{codex} (\code{type: response}) & \code{\{componentId, data\}} & Incrementally parsed answer fields. \\
+Server $\rightarrow$ client & \code{codex} (\code{type: done}) & \code{\{componentId\}} & Round finished. \\
+Server $\rightarrow$ client & \code{codex} (\code{type: error/cancelled}) & \code{\{componentId, message?\}} & Failure or cancellation. \\
+\bottomrule
+\end{longtable}
+
+The handshake passes the access token through \code{query.token}. After verifying the JWT and loading the user, the server fixes \code{socket.data.userId} for the connection; later events only use that identity.
+
+\subsubsection{Frequent Topics Endpoint}
+
+\begin{lstlisting}[style=base]
+GET /api/admin/frequent-topics?from=YYYY-MM-DD&to=YYYY-MM-DD&lang=zh|en&class=<class>&refresh=1
+\end{lstlisting}
+
+\begin{itemize}
+  \item \code{from} and \code{to} form an inclusive range covering local 00:00--23:59 of each day. The default is the last 7 days, the maximum span is 366 days, and an invalid range returns 400.
+  \item \code{class} is optional. It follows the dashboard class selector and is validated against the caller's scope (administrators may pass any class; teachers only their own).
+  \item Only \code{data.question} and \code{followUps[].question} in the range and inside the class scope are read, from at most 500 documents. After cleaning, at most 120 distinct questions are sent to the model.
+  \item The response is \code{\{success,\allowbreak\ range,\allowbreak\ class,\allowbreak\ totalQuestions,\allowbreak\ uniqueQuestions,\allowbreak\ topics:\allowbreak\ [\{name,\allowbreak\ summary,\allowbreak\ count\}],\allowbreak\ generatedAt,\allowbreak\ cached\}}.
+  \item An empty range returns an empty list without calling the model. A model failure returns 502. Results are cached for 10 minutes per range, language and class scope; \code{refresh=1} forces regeneration.
+\end{itemize}
+
+\subsubsection{High- and Low-Rated Answers Endpoint}
+
+\begin{lstlisting}[style=base]
+GET /api/admin/feedback-highlights?from=YYYY-MM-DD&to=YYYY-MM-DD&class=<class>&full=1
+\end{lstlisting}
+
+\begin{itemize}
+  \item Reads the main-question rating \code{feedback.rating} inside the range and class scope. High-rated answers are \code{rating >= 4}, ordered by rating descending and then time descending. Low-rated answers are \code{1 <= rating <= 2}, ordered by rating ascending and then time descending. Unrated records never appear.
+  \item The default cap is 3 items per group. With \code{full=1} the cap becomes 300 per group, which the dashboard uses for ``Export all''.
+  \item The response is \code{\{success,\allowbreak\ range,\allowbreak\ class,\allowbreak\ high[],\allowbreak\ low[],\allowbreak\ counts:\allowbreak\{high,\allowbreak\ low,\allowbreak\ rated\}\}}. Each item carries \code{id}, \code{time}, \code{type}, \code{rating}, \code{reason} (comment, up to 300 characters), \code{question}, \code{username}, \code{firstName}, \code{lastName} and \code{className}.
+  \item \code{counts} reports the totals per group and the number of rated answers in scope, so the card can show ``showing 3 of N''. Both queries use the same scope filter as every other dashboard endpoint.
+\end{itemize}
+
+\subsection{Key Flow Design}
+
+\subsubsection{Answer Generation}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-generation-flow.png}
+  \caption{End-to-end streaming generation flow for one round.}
+  \label{fig:generation-flow-sdd}
+\end{figure}
+
+\begin{enumerate}
+  \item The client calls \code{POST /api/responses/init-response} to create an empty record and receives a \code{responseId}.
+  \item The client emits a \code{codex} event with the entry type, record ID, question or code, and interface language.
+  \item The server validates the event type, payload length and record ownership, rejects duplicate generation, checks concurrency and time-window quotas, and registers an \code{AbortController}.
+  \item The question guard starts asynchronously in the background while the main path assembles prompts and calls the DeepSeek streaming API.
+  \item The streamed text is parsed incrementally by the marker parser. Each fragment is sent to the client as a \code{codex} event with \code{type: response}.
+  \item After the main answer, pseudocode is generated when needed, and finally three follow-up suggestions are generated and anchored to C programming.
+  \item The parsed answer and raw text are saved to MongoDB with \code{finished} set to \code{true}, and the server emits \code{done}.
+\end{enumerate}
+
+\subsubsection{Answer Marker Protocol}
+
+The model outputs marked text. The server splits fields on the markers and the client renders the fields. The markers are a contract between the two sides and do not change with the interface language.
+
+\begin{longtable}{@{}p{4.6cm}p{9.4cm}@{}}
+\toprule
+\tabhead{Marker} & \tabhead{Meaning} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Marker} & \tabhead{Meaning} \\
+\midrule
+\endhead
+\multicolumn{2}{@{}l}{\textbf{Concept Q\&A}} \\
+\code{[answer]:} & Main body text. \\
+\code{[example]:} & Everyday analogy. \\
+\code{[code]:} \ldots\ \code{[end-code]} & Small usage example; \code{[code-title]:} gives its title. \\
+\code{[pseudo]:} \ldots\ \code{[end-pseudo]} & Pseudocode; \code{[pseudo-title]:} gives its title. \\
+\code{[c-library-functions]:} & Standard library functions involved. \\
+\code{[STOP-\allowbreak end-\allowbreak question-\allowbreak answer-\allowbreak STOP]} & End of answer. \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{Code Reading}} \\
+\code{[question]:} & The student's question for this round. \\
+\code{[explanation]:} & Overall explanation. \\
+\code{[section]:}, \code{[section-text]:} & Section heading and paragraph. \\
+\code{[annotated-code]:} \ldots\ \code{[end-annotated-code]} & Line-by-line comments. \\
+\code{[example]:}, \code{[code]:} \ldots\ \code{[end-code]} & Small usage example. \\
+\code{[pseudo]:} \ldots\ \code{[end-pseudo]} & Pseudocode when a follow-up asks for code. \\
+\code{[aside]:} & Additional note (``By the way''). \\
+\code{[STOP-\allowbreak end-\allowbreak explain-\allowbreak code-\allowbreak STOP]} & End of answer. \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{Error Diagnosis}} \\
+\code{[high-\allowbreak level-\allowbreak explanation-\allowbreak of-\allowbreak changes]:} & Summary of the problem and changes. \\
+\code{[section]:}, \code{[section-badge]:}, \code{[section-text]:} & Section heading, error-type badge and paragraph. \\
+\code{[explained-original-code]:} \ldots & Line-by-line notes on what to change. \\
+\code{[aside]:} & Additional note (``Deeper layer''). \\
+\code{[STOP-\allowbreak end-\allowbreak diff-\allowbreak fixed-\allowbreak code-\allowbreak STOP]} & End of answer. \\
+\bottomrule
+\end{longtable}
+
+The parser provides fallbacks when a marker is unclosed or a field is missing (for example, placing unsegmented text into the body and cleaning empty lines), so the client always has renderable content during streaming.
+
+\subsubsection{Question Classification and Alerts}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-moderation-flow.png}
+  \caption{Question classification and alert pipeline.}
+  \label{fig:moderation-sdd}
+\end{figure}
+
+\begin{itemize}
+  \item The keyword pre-screen uses a high-risk list (self-harm, suicide, violence) and a medium-risk list (depression, bullying, family conflict).
+  \item The model classifier has a 6-second timeout and runs in parallel with answer generation. On failure it falls back to keyword rules; uncertain cases are treated as on-topic.
+  \item Only sensitive questions write to \code{alerts}. Ordinary off-topic questions never notify the teacher. Repeating the same question within 10 minutes by the same student creates only one alert.
+  \item Suggested follow-ups pass an anchoring filter: a suggestion that matches the off-topic list and contains no C-programming term is replaced with a fallback C question.
+\end{itemize}
+
+\subsubsection{History Restoration and Pagination}
+
+\begin{itemize}
+  \item After sign-in the client calls \code{GET /api/responses/latest}. The server paginates in descending order using a two-field cursor on \code{time} and \code{\_id}, filters empty shells and empty follow-ups, and strips the \code{raw} field.
+  \item The client helper \code{recordsToRounds} converts records into per-entry round lists. An Error Diagnosis follow-up stored as a separate record with a \code{parentId} pointing to an available main record is grouped under that parent; ratings are mapped to the matching round.
+  \item Search filters the loaded rounds locally. ``Load older records'' uses \code{nextCursor} to fetch the next page and merges it at the front.
+\end{itemize}
+
+\subsubsection{Frequent Question Topics}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-topics-pipeline.png}
+  \caption{Frequent question topic distillation pipeline.}
+  \label{fig:topics-sdd}
+\end{figure}
+
+\begin{itemize}
+  \item \code{normalizeDateRange} normalises the range into inclusive local dates and enforces the 366-day maximum.
+  \item \code{collectFrequentQuestions} cleans questions: strips control characters and code blocks, collapses whitespace, truncates to 120 characters, drops meaningless input, and deduplicates case-insensitively with counts. The query is additionally filtered by \code{userId: \{\$in: userIds\}} when a class scope applies.
+  \item The model is called in JSON mode and returns \code{\{topics: [\{name, summary, count\}]\}}. The parser removes stray quotes and Markdown fences and keeps at most six topics.
+  \item Results are cached for 10 minutes by \code{from|to|lang|scopeKey}. Concurrent requests for the same key share one model call. Empty ranges are not cached.
+\end{itemize}
+
+\subsubsection{Authentication Flow}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.96\linewidth]{fig-auth-flow.png}
+  \caption{Authentication and refresh-token rotation.}
+  \label{fig:auth-flow-sdd}
+\end{figure}
+
+\begin{itemize}
+  \item After sign-up or sign-in the server issues an access JWT and a refresh JWT. The refresh token is stored in \code{users.refreshToken} (at most five) and sent as a signed HttpOnly cookie.
+  \item Sign-up accepts only \code{student} or \code{teacher}; a student must give \code{className}, a teacher starts with an empty class list. Administrator accounts are promoted in the database or by an existing administrator.
+  \item Sign-in first verifies the password; only then is the requested portal compared with the account role, so a wrong portal returns 403 \code{RoleMismatch} without revealing the role to someone who does not know the password.
+  \item The client keeps the access token in memory and uses it for REST calls and the socket handshake. The app attempts a refresh every five minutes.
+  \item On refresh, the server verifies the cookie, checks that the token exists in the stored list, rotates it to a new token and overwrites the old one, which becomes invalid immediately.
+  \item On logout the current refresh token is removed and the cookie is cleared; the client also drops the token, disconnects the socket and returns to \code{/login}.
+\end{itemize}
+
+\subsection{Teaching Strategy (Hard Prompt Rules)}
+
+\begin{enumerate}
+  \item \textbf{Length control.} The body length varies with difficulty (about 150--280 Chinese characters or 100--210 English words), without padding.
+  \item \textbf{Content anchoring.} Only C programming and computer fundamentals are answered. Off-topic questions receive a one-line explanation that the topic is out of scope, followed by a redirect to a related concept, and the original topic is never expanded. Suggested follow-ups must also be C questions.
+  \item \textbf{Downgrade instead of ghost-writing.} When a student asks for complete code or source code, the system gives 3--4 steps plus a pseudocode block (5--10 real lines) and does not produce a full runnable program.
+  \item \textbf{Layered sensitive topics.} Ordinary off-topic questions only redirect to class and do not notify the teacher. Sensitive topics start with support, do not probe for details, clearly state that the message will be shared with the teacher, and write an alert record.
+  \item \textbf{No entanglement.} For controversial social topics the system responds to emotions only, does not take a stance, and brings the conversation back to class.
+\end{enumerate}
+
+\subsection{Security Design}
+
+\subsubsection{Authentication and Authorisation}
+
+\begin{itemize}
+  \item Passwords are stored as salted hashes. User data returned by the API excludes \code{salt}, \code{hash} and refresh tokens.
+  \item REST calls use \code{Authorization: Bearer <JWT>}. The staff router mounts \code{verifyUser + requireStaff} uniformly; administrator-only endpoints (role changes, teacher list, class assignment, research data) re-check \code{role === "admin"} inside the handler.
+  \item Class-scope checks are enforced on the server for every dashboard read and write: statistics, highlights, frequent topics, alerts and alert handling all resolve the caller's classes first and filter by the resulting student IDs. A teacher can neither read nor mark handled an alert outside the assigned classes.
+  \item Response ownership is checked by \code{ownsResponse}: new records compare \code{userId}; legacy records not yet migrated fall back to checking \code{users.responses}.
+  \item The socket handshake verifies the JWT and loads the user, fixing the identity on the connection. Ownership is checked again before generation.
+\end{itemize}
+
+\subsubsection{Rate Limits and Input Constraints}
+
+\begin{longtable}{@{}p{6.0cm}p{8.0cm}@{}}
+\toprule
+\tabhead{Dimension} & \tabhead{Limit} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Dimension} & \tabhead{Limit} \\
+\midrule
+\endhead
+API (per IP) & 600 requests per minute. \\
+Login requests (per IP) & 200 per 15 minutes. \\
+Failed logins (per IP + username) & 8 per 15 minutes, cleared after a successful login. \\
+Sign-up (per IP) & 30 per hour. \\
+Token refresh (per IP) & 300 per 15 minutes. \\
+Generation (per user) & 30 per 5 minutes; 2 concurrent rounds per user and 25 across the site. \\
+Request bodies & JSON 512 KB, form 64 KB, socket payload 200 KB, socket buffer 256 KB. \\
+Field lengths & Question $\leq$ 2000 characters, code $\leq$ 20000 characters, username $\leq$ 32 characters, comment $\leq$ 500 characters. \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Secret and Supply-Chain Hygiene}
+
+\begin{itemize}
+  \item \code{.gitignore} ignores every \code{.env*} variant and keeps only templates, which contain placeholders.
+  \item \code{.githooks/pre-commit} blocks \code{.env} files and suspected secret patterns (\code{sk-}, \code{ghp\_}, \code{github\_pat\_}, \code{AKIA}, \code{xox}, \code{PRIVATE KEY}).
+  \item The CI \code{secrets} job runs \code{scripts/check-secrets.mjs} over all git-tracked files.
+  \item CORS allows only origins listed in \code{WHITELISTED\_DOMAINS}. The model key exists only in server environment variables.
+\end{itemize}
+
+\subsection{Reliability and Observability}
+
+\begin{itemize}
+  \item \textbf{Timeouts.} Streaming calls set a first-token timeout (default 20 s) and a total timeout (default 45 s), configurable through \code{CODEX\_FIRST\_TOKEN\_TIMEOUT\_MS} and \code{CODEX\_TOTAL\_TIMEOUT\_MS}.
+  \item \textbf{Cancellation.} Each generation registers an \code{AbortController}. The client's \code{codex-cancel} can cancel only its own generations.
+  \item \textbf{Error isolation.} Socket event handling is wrapped in try/catch. On error the server emits \code{error} and \code{done}, then clears concurrency counters and the controller.
+  \item \textbf{Health check.} \code{GET /healthz} checks the MongoDB connection and runs a ping with a 1.5 s timeout. It returns \code{\{"status":"ok","db":"up","uptime":...\}} normally and 503 on failure.
+  \item \textbf{Logging.} Access logs include request ID, method, path, status, latency and user ID. Generation logs include type, latency, call count, prompt/completion tokens and a truncation flag. Unhandled rejections and exceptions are also logged as JSON.
+  \item \textbf{Graceful shutdown.} On SIGINT or SIGTERM the server stops accepting connections, closes Socket.IO, disconnects MongoDB and forces exit after 10 seconds if needed.
+\end{itemize}
+
+\subsection{Deployment Architecture}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{fig-deployment.png}
+  \caption{Recommended deployment topology.}
+  \label{fig:deployment-sdd}
+\end{figure}
+
+The recommended minimal deployment uses Nginx for HTTPS termination, static client files and reverse proxying of \code{/api} and \code{/socket.io}; a Node.js process supervised by PM2 or systemd on port 30001; and a separately deployed MongoDB with daily backups. Scaling to multiple instances requires handling Socket.IO sticky sessions and sharing the in-memory rate limiter. Detailed steps are given in the Operations Manual.

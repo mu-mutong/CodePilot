@@ -1,0 +1,323 @@
+\section{User Manual}
+
+This manual is intended for three kinds of users: \textbf{students}, \textbf{teachers} and \textbf{administrators}. The interface supports Chinese and English, switchable at any time from the top-right corner (or the top-right corner of the card on the sign-in page). The Chinese labels are given first below, with the English interface names in parentheses.
+
+\subsection{Part I: Student Guide}
+
+\subsubsection{Getting Started}
+
+\textbf{Registration and sign-in}
+
+\begin{enumerate}
+  \item Open the system address in a browser (the local development default is \code{http://\allowbreak localhost:3000/\allowbreak login}).
+  \item At the top of the form, keep the portal switch on \textbf{Student}. The switch also changes the username label and placeholder to the student ones.
+  \item On first use, click ``Sign up with a course code'', fill in your first name, \textbf{class} (required, for example ``2023 class 1''), username (student ID) and password, then click ``Sign up and continue''.
+  \begin{itemize}
+    \item The username must be 3--32 characters of letters, digits, underscores, dots or hyphens; the password must be 8--128 characters.
+    \item The first name (\code{firstName}) is required and is shown in the greeting at the top right.
+    \item The class is required for student accounts and can be up to 50 characters; it is what your teacher sees and filters on in the dashboard.
+  \end{itemize}
+  \item If you already have an account, enter your username and password on the sign-in page and click ``Sign in''.
+  \item If the account is actually a teacher account, sign-in is refused with a message asking you to switch to the Teacher portal; switch the portal switch and try again.
+  \item The first time you enter the workspace, a usage disclaimer appears: it explains that AI may give inaccurate or misleading answers, that interaction data is used to improve the system, and that research uses only data from students who consented. Read it and click ``I understand'' to continue.
+\end{enumerate}
+
+\textbf{Workspace overview}
+
+After signing in you enter the three-entry workspace, which is divided into three parts:
+
+\begin{itemize}
+  \item \textbf{Top navigation.} Brand, language switch (ZH / EN), greeting and avatar, and the \textbf{Sign out} button; teachers and administrators also see a ``Dashboard'' link.
+  \item \textbf{Left panel.} Three fixed entry cards --- \textbf{Concept Q\&A}, \textbf{Code Reading} and \textbf{Error Diagnosis}; below them a ``Recent'' list whose items return to the corresponding round.
+  \item \textbf{Main panel.} At the top, the input area of the current entry (Code Reading and Error Diagnosis include a code editor); below, the conversation stream, search and history tools of the current entry.
+\end{itemize}
+
+\begin{quote}
+The three entries each keep an independent conversation stream; switching entries does not lose the context of another entry. On a shared computer, click ``Sign out'' in the top-right corner when you finish: the local session is cleared, the socket is closed and you return to the sign-in page.
+\end{quote}
+
+\subsubsection{Choosing and Using the Three Entries}
+
+\begin{longtable}{@{}p{2.3cm}p{3.6cm}p{4.3cm}p{4.6cm}@{}}
+\toprule
+\tabhead{Entry} & \tabhead{Best for} & \tabhead{Input required} & \tabhead{What you get} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Entry} & \tabhead{Best for} & \tabhead{Input required} & \tabhead{What you get} \\
+\midrule
+\endhead
+Concept Q\&A & A concept you have not understood & A natural-language question & An explanation, a real-life analogy and a small code fragment. \\
+Code Reading & Code you have but cannot read & A piece of C code plus the part you want to understand & An overall explanation, chunk-by-chunk walkthrough, line-by-line comments and a small usage example. \\
+Error Diagnosis & Code that runs but gives wrong results or crashes & A piece of C code plus the symptom & Likely location, error type and direction for fixing (no complete code). \\
+\bottomrule
+\end{longtable}
+
+\textbf{Concept Q\&A}
+
+\begin{enumerate}
+  \item Click ``Concept Q\&A'' on the left.
+  \item Type your question in the input box, for example ``What is \code{return 0} actually for? What happens if I leave it out?''.
+  \item Click ``Ask'' (or press \code{Ctrl/Cmd + Enter}).
+  \item The answer appears in paragraphs: body, an example, a small usage example (when relevant), three suggested follow-ups and the rating area.
+  \item If the answer raises a question you want to ask next, click a suggested follow-up and it will fill the follow-up input below.
+\end{enumerate}
+
+\textbf{Code Reading}
+
+\begin{enumerate}
+  \item Click ``Code Reading'' on the left.
+  \item Paste C code into the code editor; C syntax highlighting, line numbers and bracket matching are supported.
+  \item Enter your question under ``Which part do you want to understand?'', for example ``Why must we take the address in \code{swap(\&arr[j], \&arr[j + 1])}?''.
+  \item Click ``Explain this code''.
+  \item The answer contains an overall explanation, sections such as ``Chunk by chunk'' and ``The line you asked about'', line-by-line comments, a small usage example and ``By the way'' background knowledge.
+\end{enumerate}
+
+\textbf{Error Diagnosis}
+
+\begin{enumerate}
+  \item Click ``Error Diagnosis'' on the left.
+  \item Paste the faulty code.
+  \item Describe the symptom under ``What is the symptom?'', for example ``After entering 3 the program crashes immediately and prints nothing''.
+  \item Click ``Diagnose this code''.
+  \item The answer contains an overview, sections with error-type badges, the lines to change (explained line by line), ``One level deeper'' notes and suggested follow-ups.
+\end{enumerate}
+
+\begin{quote}
+The system does not hand out a complete corrected program; this is part of the teaching strategy. Modify the code yourself following the location and direction given, then run it to verify.
+\end{quote}
+
+\textbf{In-card follow-ups}
+
+\begin{itemize}
+  \item At the bottom of an answer card there is a ``Keep asking in this round'' input; submitting it shows the follow-up in the same collapsed window.
+  \item Follow-ups also support stop, retry and rating (the rating is written to the follow-up's own record).
+  \item To ask an independent question, use the top input to start a new round.
+\end{itemize}
+
+\subsubsection{Controlling Generation}
+
+\begin{itemize}
+  \item \textbf{Stop generating.} While generating, the primary button in the input area becomes ``Stop generating''. Clicking it aborts the model request on the server and marks the answer as cancelled.
+  \item \textbf{Retry.} A round that failed, timed out or was stopped shows a ``Try again'' button; clicking it re-submits the same question and code.
+  \item \textbf{Message meanings.}
+  \begin{itemize}
+    \item ``Could not generate an answer this time, please try again'': the model call failed or the network was abnormal.
+    \item ``The model response timed out, please try again later'': the first-token or total timeout was exceeded.
+    \item ``Another answer is still being generated, please try again later'': a generation is already running for this user.
+    \item ``You are asking too frequently, please try again later'': too many requests in a short period.
+  \end{itemize}
+\end{itemize}
+
+\subsubsection{Copying, Examples and Rating}
+
+\begin{itemize}
+  \item Code cards, pseudocode cards and the code in a question support ``Copy code''; a toast confirms a successful copy.
+  \item A usage example can be sent back to the code area with ``Fill into editor'' for further experiments.
+  \item Below each answer there are five stars: clicking a star saves the rating immediately (1 star = not helpful, 5 stars = very helpful).
+  \item The single-line input below the stars accepts an optional text comment; click ``Submit'' to save it.
+  \item Ratings and comments help teachers understand answer quality and do not affect your other functions.
+\end{itemize}
+
+\subsubsection{History}
+
+\begin{itemize}
+  \item Historical conversations are loaded automatically after sign-in: each entry has its own column, and rounds are collapsed by default into one line showing the question.
+  \item \textbf{Search.} Type a keyword in ``Search questions, answers or code\ldots'' to filter loaded rounds instantly; click $\times$ to clear the search.
+  \item \textbf{Expand / collapse.} Click a round row or ``Expand / collapse''; ``Collapse all'' collapses every round of the current entry at once.
+  \item \textbf{Load earlier records.} When the button appears at the bottom of the list, clicking it loads an earlier page in reverse chronological order.
+  \item \textbf{Export Markdown.} ``Export Markdown'' on the right of each round exports the main question, the answer and the follow-ups as a \code{.md} file.
+  \item \textbf{Delete.} After clicking ``Delete'' and confirming, the round and its follow-ups are deleted from the server and cannot be recovered.
+\end{itemize}
+
+\subsubsection{Interface Language}
+
+\begin{itemize}
+  \item Click the language switch (ZH / EN) at the top right to switch the interface language; the choice is stored in the browser and persists across refreshes and sign-ins.
+  \item After switching, answers generated from then on also use the selected language; historical answers keep the language in which they were generated.
+\end{itemize}
+
+\subsubsection{Using on Mobile}
+
+\begin{itemize}
+  \item On a phone browser the workspace and dashboard switch to a single-column layout, and buttons and inputs fit the touch width.
+  \item Landscape or a larger screen is recommended for code reading; the code editor scrolls for long code.
+\end{itemize}
+
+\subsection{Part II: Teacher and Administrator Guide}
+
+\subsubsection{Entering the Teaching Dashboard}
+
+\begin{itemize}
+  \item Teachers register through the \textbf{Teacher} portal of the sign-up form (no class is asked). After signing in, a ``Dashboard'' link appears at the top right; click it to open \code{/dashboard}.
+  \item Administrators sign in through the Teacher portal as well and see the same link, but across the whole school.
+  \item Students do not see the link, and visiting \code{/dashboard} directly as a student is refused.
+  \item The dashboard header has ``Refresh'' and ``Export CSV'' buttons.
+  \item A teacher sees only students whose class is among the classes assigned by an administrator. With no class assigned yet, the cards show zero values and empty lists — ask an administrator to assign classes first.
+\end{itemize}
+
+\subsubsection{Dashboard Contents}
+
+\textbf{Key performance indicators}
+
+\begin{itemize}
+  \item \textbf{Total answers.} The total number of records in the \code{responses} collection inside the caller's class scope.
+  \item \textbf{Active students.} The number of students in scope who have produced at least one answer.
+  \item \textbf{Rated answers.} The number of answers with a star rating.
+  \item \textbf{Pending alerts.} The number of sensitive-question alerts not yet marked as handled, with the high-risk count shown separately.
+\end{itemize}
+
+\textbf{Active users and answer types}
+
+\begin{itemize}
+  \item \textbf{Active users.} Students listed from most to fewest answers with their answer counts and bar proportions; each student row also shows the class.
+  \item \textbf{Answer types.} Original types are merged into Concept Q\&A, Code Reading, Error Diagnosis and Other, with their shares; the original type labels (such as \code{ask-question-v2}) and counts are listed below.
+\end{itemize}
+
+\textbf{High- and low-rated answers}
+
+\begin{itemize}
+  \item This card replaces the former rating summary and sits on the left of the frequent-topic card, at the same width and height.
+  \item \textbf{High-rated} lists main questions rated 4--5 stars (highest first); \textbf{low-rated} lists main questions rated 1--2 stars (lowest first). At most 3 items are shown per group; unrated answers never appear.
+  \item Each item shows the star rating, the entry type badge, the student as ``username $\cdot$ class'', the question and the comment left with the rating.
+  \item \textbf{Time range.} The same controls as the topic card: ``Weekly'' (last 7 days, default), ``Monthly'' (last 30 days) or a custom start and end date, applied with ``Calculate''.
+  \item \textbf{Class.} The class selector next to the dates reads ``All classes'' plus the available classes. For an administrator these are all classes present among students; for a teacher they are the assigned classes.
+  \item \textbf{Export all.} The button in the card header downloads \code{codepilot-highlights-<from>\_<to>.csv} with the complete list for the current range and class (up to 300 per group), columns \code{group, rating, type, question, comment, username, name, class, time}. If there is nothing to export, a toast says so.
+  \item If a request fails, the card shows an error message and the ``Calculate'' button can be used to retry.
+\end{itemize}
+
+\textbf{Frequent question topics}
+
+\begin{itemize}
+  \item Located to the right of the high/low card; by default it covers the \textbf{last 7 days} (``Weekly'' selected).
+  \item Time range:
+  \begin{itemize}
+    \item ``Weekly'': the last 7 days (including today);
+    \item ``Monthly'': the last 30 days (including today);
+    \item Custom: choose a start date and an end date and click ``Calculate''. The start date cannot be later than the end date, and the range may span at most 366 days.
+  \end{itemize}
+  \item \textbf{Class.} The class selector filters the questions used for distillation; the result is cached separately per class scope, so switching class re-distils for that class.
+  \item ``Re-distil'' ignores the cache and forces a new model generation.
+  \item The card shows topic names, a one-sentence common-pitfall description, the estimated number of related questions and a share bar; the footer reads ``Distilled from N student questions (M after de-duplication) $\cdot$ updated at HH:MM''.
+  \item To protect privacy, the card \textbf{does not show the students' original questions}, only the aggregated topics.
+  \item If there are no questions in the range, it shows ``No student questions in this period'' and does not call the model; if the model fails, an error and a ``Retry'' button appear, and retry returns to the last valid date range.
+\end{itemize}
+
+\textbf{Sensitive-question alerts}
+
+\begin{itemize}
+  \item The list shows pending alerts in reverse chronological order: student name / username, time, entry, category, risk level (high / medium), the student's original words and the classification reason.
+  \item Clicking ``Mark as handled'' removes the item from the pending list and records the handler and time; the KPI at the top of the dashboard updates accordingly. Teachers only see alerts of students in their assigned classes.
+  \item Ordinary off-topic remarks (games, films, etc.) do not appear in alerts; only topics that need teacher attention, such as psychological distress, campus relationships or ethics, leave a record.
+\end{itemize}
+
+\textbf{Teachers and classes (administrators only)}
+
+\begin{itemize}
+  \item The bottom card lists the classes currently present among students as a catalogue, then every teacher account with its username, name and an editable input for the assigned classes.
+  \item Enter one or more classes separated by commas, semicolons or newlines (for example \code{2023 class 1, 2023 class 2}), then click ``Save''; the change takes effect immediately and a toast confirms it.
+  \item Saving an empty input clears the teacher's classes; that teacher then sees empty statistics until classes are assigned again.
+  \item Teachers do not see this card.
+\end{itemize}
+
+\subsubsection{Exporting CSV}
+
+Clicking ``Export CSV'' in the header downloads \code{codepilot-dashboard-<timestamp>.csv} with the following sections (the first column is the section name, convenient for filtering in Excel):
+
+\begin{longtable}{@{}p{3.3cm}p{11.9cm}@{}}
+\toprule
+\tabhead{Section} & \tabhead{Contents} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Section} & \tabhead{Contents} \\
+\midrule
+\endhead
+\code{summary} & Total answers, active students, rated answers, pending alerts, high-risk alerts. \\
+\code{type} / \code{typeDetail} & Summary of the four entry classes and details of the original types. \\
+\code{student} & Each student's username, name, total answers, class and counts per type. \\
+\code{alert} & Alert category, student, risk level, time, entry, original words, reason and handling status. \\
+\bottomrule
+\end{longtable}
+
+High- and low-rated answers are exported separately with ``Export all'' in their own card, as described above.
+
+\subsubsection{User and Role Management}
+
+\begin{itemize}
+  \item Administrators can change a user's role to \code{admin}, \code{teacher}, \code{student} or legacy \code{user} through \code{POST /api/admin/update-user-role}. New accounts cannot register as administrators; promote an existing account instead.
+  \item Administrator accounts are created by promoting a registered account in the database (see the Operations and Maintenance Manual) or by an existing administrator.
+  \item The admin side also keeps the research annotation pages (\code{/analyze}, \code{/summary}, \code{/response/:id}) for viewing original answers, performing Likert annotations on four dimensions (relevance, correctness, usefulness, directness) and exporting research data.
+\end{itemize}
+
+\subsubsection{System Maintenance}
+
+\begin{itemize}
+  \item Server status: visit \code{/healthz} to check whether the service and the database are healthy.
+  \item For routine maintenance, backup and restore, upgrades and troubleshooting, see the Operations and Maintenance Manual.
+\end{itemize}
+
+\subsection{Part III: Frequently Asked Questions}
+
+\subsubsection{Usage Questions}
+
+\textbf{Q: Why doesn't the system give me complete code?}\\
+A: This is a teaching design for beginners. Complete code makes it easy to skip thinking; the system gives the location, the idea, fragments and pseudocode to help you complete the fix yourself.
+
+\textbf{Q: When does the ``usage example'' in an answer appear?}\\
+A: Only when the answer involves specific elements such as \code{return 0}, \code{break} or \code{scanf}, where a 2--5 line annotated snippet is given; otherwise it is not shown.
+
+\textbf{Q: Generation is slow or keeps spinning. What should I do?}\\
+A: First check the network connection; if a timeout is reported, click ``Try again''. If it keeps failing, contact your teacher or administrator to check the service status and model key configuration.
+
+\textbf{Q: Can I ask several questions at once?}\\
+A: Yes, but at most 2 generations can run at the same time; it is better to focus on one question and continue after it finishes.
+
+\textbf{Q: Where is my history?}\\
+A: It is restored automatically into the conversation stream of the corresponding entry after sign-in; use the search box to filter, and load earlier records at the bottom.
+
+\textbf{Q: Can I delete history?}\\
+A: Yes. Click ``Delete'' on the right of a round and confirm; the round and its follow-ups are permanently deleted.
+
+\textbf{Q: How do I switch to the English interface?}\\
+A: Click ``EN'' at the top right (or at the top right of the card on the sign-in page); subsequent answers will also be in English.
+
+\textbf{Q: Sign-in says my account is not a student account. What does that mean?}\\
+A: The account was registered as a teacher account. Switch the portal switch at the top of the form to ``Teacher'' and sign in again.
+
+\textbf{Q: I forgot to fill in my class, or typed it wrong. What can I do?}\\
+A: The class is required at sign-up. If it was entered incorrectly, ask your teacher or administrator to correct the account record; the class is what teachers filter on in the dashboard.
+
+\textbf{Q: Why does my teacher's dashboard not show my questions?}\\
+A: A teacher only sees students in the classes assigned by an administrator. If your class is not assigned to that teacher yet, your records stay hidden until the administrator adds the class.
+
+\subsubsection{Privacy and Data}
+
+\textbf{Q: Does the system save my questions and code?}\\
+A: Yes. Interaction records are stored in MongoDB for teaching analysis and system improvement; research uses only data from students who consented. The disclaimer shown at first sign-in explains this.
+
+\textbf{Q: Can teachers see all my questions?}\\
+A: Teachers see statistics, aggregated frequent topics and alert records on sensitive topics in the dashboard, limited to students in the classes assigned to them; ordinary questions are not pushed to teachers one by one.
+
+\textbf{Q: Is my password safe?}\\
+A: Passwords are stored as salted hashes, never in plain text; user information returned by the API contains neither the password hash nor refresh tokens.
+
+\textbf{Q: How is data protected?}\\
+A: All endpoints require sign-in and verify ownership; the model key is kept only on the server; request frequency and body size are limited, and the database is backed up regularly.
+
+\subsubsection{Administrator Questions}
+
+\textbf{Q: Why does the frequent-topic count differ from the actual number of questions?}\\
+A: Topics are a classification by the model of cleaned and de-duplicated questions. A question may be assigned to a topic, or ignored because it is off-topic, a test, or a request for complete source code, so the topic counts and related-question counts are estimates.
+
+\textbf{Q: Why does the result change after ``Re-distil''?}\\
+A: Model generation has some randomness (temperature 0.2), so different calls may give slightly different wording or groupings; a forced refresh bypasses the 10-minute cache and regenerates.
+
+\textbf{Q: A teacher signed in but every card is empty. Why?}\\
+A: The teacher account has no classes assigned yet. Open ``Teachers \& classes'' at the bottom of the dashboard, enter the classes for that account and save; the data appears after a refresh. A request for a class that is not assigned returns 403 and the card shows an access error instead.
+
+\textbf{Q: How is ``high risk'' determined in alerts?}\\
+A: Hits on high-risk keywords such as self-harm, suicide or violence are recorded directly as high risk; other records classified as sensitive by the model are usually medium risk and are reviewed by teachers.
+
+\textbf{Q: Why is there no longer a ``rating summary'' card?}\\
+A: The per-type average rating was hard to act on in class. It was replaced by the high- and low-rated answers card, which shows the actual questions and comments behind the highest and lowest ratings and can be exported in full.

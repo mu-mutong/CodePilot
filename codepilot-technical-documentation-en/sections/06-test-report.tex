@@ -1,0 +1,267 @@
+\section{Test Report}
+
+\subsection{Test Overview}
+
+\subsubsection{Test Information}
+
+\begin{longtable}{@{}p{3.2cm}p{12.0cm}@{}}
+\toprule
+\tabhead{Item} & \tabhead{Content} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Item} & \tabhead{Content} \\
+\midrule
+\endhead
+Test date & 22 December 2026 \\
+Tested version & Commit \code{8ae4b6c} on \code{main} (roles, classes, dashboard highlights, sign-out) \\
+Test scope & Server and client unit tests, type checking, production build, secret scan, API-level checks, browser end-to-end checks and performance measurements. \\
+Test environment & Windows (win32); Node.js v22.23.4; Chrome 159 (headless); MongoDB 8.2; DeepSeek \code{deepseek-chat}. \\
+Overall conclusion & All automated checks passed (server 25/25, client 21/21, API checks 29/29, browser checks 72/72, CI jobs 3/3). \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Test Strategy}
+
+\begin{itemize}
+  \item \textbf{Unit tests.} Node's built-in \code{node:test} with ts-node runs TypeScript directly, without a database or model calls; the focus is pure functions and boundary conditions.
+  \item \textbf{Static checks and build.} \code{tsc --noEmit} for server and client; Vite production build for the client; secret scanning with \code{scripts/check-secrets.mjs}.
+  \item \textbf{Browser end-to-end checks.} Headless Chrome (CDP-driven) operates the real front end, back end and real model API, verifying interaction, history, dashboard, accessibility, editor and frequent topics round by round.
+  \item \textbf{Performance measurements.} Local \code{localhost}, real \code{deepseek-chat} and headless Chrome timing, including record creation, streaming and front-end rendering.
+  \item \textbf{CI.} GitHub Actions runs three jobs (secret scan, server, client) on pushes to \code{main} and on pull requests.
+\end{itemize}
+
+\subsection{Unit Tests}
+
+\subsubsection{Server (25 cases, all passed)}
+
+\begin{longtable}{@{}p{4.4cm}p{1.6cm}p{9.2cm}@{}}
+\toprule
+\tabhead{Test file} & \tabhead{Cases} & \tabhead{Coverage} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Test file} & \tabhead{Cases} & \tabhead{Coverage} \\
+\midrule
+\endhead
+\code{tests/parsers.test.ts} & 6 & Answer marker parser: unclosed markers, empty fields, section fallback, pseudocode and suggested follow-up parsing, etc. \\
+\code{tests/rate-limit.test.ts} & 3 & In-memory rate limiter: window counting, read-only check, reset and expiry cleanup. \\
+\code{tests/ownership.test.ts} & 2 & Answer-type whitelist (compatible with \code{-vN} suffixes and \code{help-fix-code}) and ownership helper. \\
+\code{tests/\allowbreak frequent-topics.test.ts} & 5 & Date-range normalisation, question cleaning and de-duplication, prompt construction, model-result parsing and count cap. \\
+\code{tests/accounts.test.ts} & 5 & Sign-up role normalisation, class-name and teacher class-list normalisation, portal-to-role matching and staff role check. \\
+\code{tests/\allowbreak class-scope.test.ts} & 4 & Class scope for administrators, teachers and other roles; rejection of unassigned classes; cache keys for all / none / sorted classes. \\
+\textbf{Total} & \textbf{25} & \textbf{25 passed / 0 failed} \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Client (21 cases, all passed)}
+
+\begin{longtable}{@{}p{4.8cm}p{1.6cm}p{8.8cm}@{}}
+\toprule
+\tabhead{Test file} & \tabhead{Cases} & \tabhead{Coverage} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Test file} & \tabhead{Cases} & \tabhead{Coverage} \\
+\midrule
+\endhead
+\code{tests/text.test.ts} & 6 & Answer text escaping and HTML rendering, inline code and bold, suggested follow-up normalisation. \\
+\code{tests/history.test.ts} & 4 & Restoring history records into rounds, follow-up merging, empty-shell filtering, rating mapping. \\
+\code{tests/export.test.ts} & 4 & Markdown export, search matching, round merging, file-name handling. \\
+\code{tests/\allowbreak dashboard-utils.test.ts} & 7 & Type merging, dashboard CSV (students with class, no rating section), high/low highlights CSV, time-range presets and validation, topic bar-width calculation. \\
+\textbf{Total} & \textbf{21} & \textbf{21 passed / 0 failed} \\
+\bottomrule
+\end{longtable}
+
+Execution result:
+
+\begin{lstlisting}[style=base]
+# server: tests 25, pass 25, fail 0
+# client: tests 21, pass 21, fail 0
+\end{lstlisting}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\linewidth]{fig-test-results.png}
+  \caption{Summary of automated test and check results.}
+  \label{fig:test-results}
+\end{figure}
+
+\subsection{Static Checks, Build and CI}
+
+\begin{longtable}{@{}p{3.6cm}p{6.6cm}p{5.0cm}@{}}
+\toprule
+\tabhead{Check} & \tabhead{Command} & \tabhead{Result} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Check} & \tabhead{Command} & \tabhead{Result} \\
+\midrule
+\endhead
+Server type check & \code{npx tsc --noEmit -p packages/server/tsconfig.json} & Passed \\
+Client type check & \code{npx tsc --noEmit -p packages/client/tsconfig.json} & Passed \\
+Client production build & \code{npm run build --workspace client} & Passed \\
+Secret scan & \code{npm run check:secrets} & Passed (no suspected secrets) \\
+CI jobs & \code{.github/workflows/ci.yml} & 3 jobs (secrets / server / client) fully configured \\
+\bottomrule
+\end{longtable}
+
+Client production build output sizes (measured on 22 December 2026):
+
+\begin{longtable}{@{}p{6.4cm}p{3.0cm}p{5.8cm}@{}}
+\toprule
+\tabhead{Output} & \tabhead{Size} & \tabhead{gzipped} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Output} & \tabhead{Size} & \tabhead{gzipped} \\
+\midrule
+\endhead
+\code{dist/index.html} & 0.57 KiB & --- \\
+\code{dist/assets/index.*.css} & 69.71 KiB & 12.93 KiB \\
+\code{dist/assets/index.*.js} (main bundle) & 360.85 KiB & 105.82 KiB \\
+\code{dist/assets/code-editor.*.js} (lazy) & 429.75 KiB & 140.79 KiB \\
+\bottomrule
+\end{longtable}
+
+The editor chunk is separate from the main bundle and is not downloaded for the first screen; it is loaded only when Code Reading or Error Diagnosis is opened.
+
+\subsection{Browser End-to-End Checks}
+
+A total of 72 browser checks were executed across feature rounds, all passed. The latest round also ran 29 API-level assertions against a temporary database.
+
+\begin{longtable}{@{}p{3.2cm}p{1.4cm}p{8.6cm}p{1.8cm}@{}}
+\toprule
+\tabhead{Round} & \tabhead{Checks} & \tabhead{Main verification} & \tabhead{Result} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Round} & \tabhead{Checks} & \tabhead{Main verification} & \tabhead{Result} \\
+\midrule
+\endhead
+Interaction enhancements & 7 & Stop while generating, retry after failure, copy code, fill example into editor, normal asking after the \code{-v2} type-whitelist fix. & 7/7 \\
+History & 8 & History restored on sign-in, keyword search, cursor pagination ``Load earlier records'', single-round deletion (confirmed by refresh), Markdown export. & 8/8 \\
+Teaching dashboard & 7 & KPIs, type distribution, rating summary, marking alerts handled, CSV export content validation, route guard. & 7/7 \\
+Accessibility and mobile & 7 & Keyboard Enter / Space on entries and rounds, star buttons, toast status announcements, no horizontal overflow at 390\,px. & 7/7 \\
+CodeMirror editor & 3 & Lazy editor loading and placeholder, C syntax highlighting and line numbers, controlled content synchronisation. & 3/3 \\
+Frequent question topics & 15 & Default weekly range, switch to monthly, custom August range precisely matching seeded questions, re-distil, invalid-date message, error retry returning to the last valid range, topic text not containing original questions, 390\,px mobile layout. & 15/15 \\
+Roles, classes and highlights & 25 & Student / teacher portal switch and mismatch message, student class field, teacher sign-up, admin assigning classes, teacher dashboard scoped to assigned classes, out-of-scope class rejected, high/low card with range and class filters, full export, class filter on topics, sign-out button returning to the login page, administrator-only teacher card. & 25/25 \\
+\textbf{Total} & \textbf{72} & & \textbf{72/72} \\
+\bottomrule
+\end{longtable}
+
+\subsection{Performance Measurements}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\linewidth]{fig-performance.png}
+  \caption{Response latency of each entry (first token and full round).}
+  \label{fig:performance}
+\end{figure}
+
+End-to-end timing on local \code{localhost} with real \code{deepseek-chat} and headless Chrome (including record creation, streaming and front-end rendering), averaged over several rounds per entry:
+
+\begin{longtable}{@{}p{3.5cm}p{3.4cm}p{3.6cm}p{4.7cm}@{}}
+\toprule
+\tabhead{Entry} & \tabhead{First token} & \tabhead{Full round} & \tabhead{Body length} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Entry} & \tabhead{First token} & \tabhead{Full round} & \tabhead{Body length} \\
+\midrule
+\endhead
+Concept Q\&A (Chinese) & 0.76\,s (0.53--1.08) & 2.44\,s (2.16--2.67) & Body 104--186 characters; 128--221 with example. \\
+Concept Q\&A (English) & 0.43\,s & 2.46\,s & 133 words (100--150 range). \\
+In-card follow-up & 0.98\,s & 2.27\,s & 90--150 characters. \\
+Code Reading & about 0.65\,s & 2.97\,s (2.26--4.09) & Overview 75--78 characters; 292--302 including sections. \\
+Error Diagnosis & 2.11\,s (1.51--2.65) & 3.66\,s (2.80--4.11) & Overview 50--53 characters; 203--267 including sections. \\
+\bottomrule
+\end{longtable}
+
+Notes:
+
+\begin{itemize}
+  \item The later first token in Error Diagnosis is inherent to its flow: it first generates corrected code (with no visible text), then the overview and sections, so visible text waits for the second part.
+  \item Lengths are ranges rather than fixed values and vary with question difficulty, network and model load.
+  \item The first-token timeout defaults to 20 seconds and the total timeout to 45 seconds; measured values are far below the thresholds.
+\end{itemize}
+
+\subsection{Compatibility and Responsiveness}
+
+\begin{longtable}{@{}p{4.0cm}p{11.2cm}@{}}
+\toprule
+\tabhead{Item} & \tabhead{Verification} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Item} & \tabhead{Verification} \\
+\midrule
+\endhead
+Desktop browsers & Chrome 159 headless passed; the target range also includes Edge / Firefox 120+ and Safari 17+. \\
+Mobile width & At 390\,px the workspace and dashboard have no horizontal overflow; cards and buttons lay out correctly. \\
+Responsive breakpoints & Styles take effect at 860\,px, 720\,px, 640\,px and 480\,px. \\
+Code editor & CodeMirror 6 works correctly for C syntax highlighting, line numbers, bracket matching and controlled synchronisation. \\
+Chinese / English interface & Sign-in page, workspace and dashboard render correctly in both languages; model output follows the language switch. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Security Verification}
+
+\begin{longtable}{@{}p{5.4cm}p{5.0cm}p{4.8cm}@{}}
+\toprule
+\tabhead{Scenario} & \tabhead{Expected} & \tabhead{Result} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Scenario} & \tabhead{Expected} & \tabhead{Result} \\
+\midrule
+\endhead
+Access to a protected endpoint without sign-in & 401 & Passed \\
+Access to another user's answer / follow-up, or deleting another user's record & 403 & Passed \\
+Invalid type passed to \code{init-response} & 400 & Passed (compatible with \code{-v2} suffixes and \code{help-fix-code}) \\
+Sign-up as a student without \code{className}, or with \code{role=admin} & 400 \code{ClassError} / \code{RoleError} & Passed \\
+Sign-in through the wrong portal (student account on the teacher portal and vice versa) & 403 \code{RoleMismatch}, password verified first & Passed \\
+Teacher requesting an unassigned class on highlights, topics, usage or alerts & 403 \code{Class access required} & Passed \\
+Teacher calling an administrator-only endpoint (teacher list, class assignment, role change) & 403 & Passed \\
+Teacher handling an alert from a class outside the assignment & 403 & Passed \\
+Student opening \code{/dashboard} & Redirected to the workspace; dashboard endpoints return 403 & Passed \\
+More than 8 consecutive failed sign-ins for the same IP + username & 429 with \code{Retry-After} & Passed \\
+Generation request beyond the concurrency / frequency quota & Busy or rate-limit error event; other rounds unaffected & Passed \\
+Request body over 512 KB & 413 & Passed \\
+Secret-scan positive and negative cases & Real key patterns blocked; placeholders allowed & Passed \\
+Pre-commit hook & \code{.env} and suspected secrets rejected at commit & Passed \\
+\bottomrule
+\end{longtable}
+
+\subsection{Known Issues and Limitations}
+
+\begin{longtable}{@{}p{1.5cm}p{1.2cm}p{5.0cm}p{3.5cm}p{3.8cm}@{}}
+\toprule
+\tabhead{ID} & \tabhead{Severity} & \tabhead{Description} & \tabhead{Impact} & \tabhead{Handling / plan} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{ID} & \tabhead{Severity} & \tabhead{Description} & \tabhead{Impact} & \tabhead{Handling / plan} \\
+\midrule
+\endhead
+ISS-01 & Medium & In-memory rate limiting, concurrency counters and frequent-topic cache are single-process. & With multiple instances, quotas apply per instance. & Introduce shared storage or sticky sessions before scaling out. \\
+ISS-02 & Low & Browser end-to-end checks are local CDP scripts and are not part of CI. & CI runs only unit tests, type checks and the build. & A Playwright-style solution can be added later. \\
+ISS-03 & Low & No \code{prefers-reduced-motion} animation fallback. & Users sensitive to motion. & Add media queries to the styles later. \\
+ISS-04 & Low & Administrator research pages (\code{/analyze}, \code{/summary}, \code{/response/:id}) keep the earlier interface and data fields. & Only affects the research annotation workflow. & Out of scope for this round. \\
+ISS-05 & Low & Sensitive-topic classification relies on model judgement plus keyword fallback; borderline cases may be misclassified or missed. & Alert accuracy. & Teachers can review manually and mark alerts as handled. \\
+ISS-06 & Low & Class names are free-text strings; there is no class entity, so renaming a class requires editing student records. & Class catalogue maintenance. & Acceptable for a single course; a class collection can be added later. \\
+ISS-07 & Low & Production CSP, security headers and HTTPS must be configured at the deployment layer. & Production deployment. & Complete them in the Nginx configuration. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Test Conclusion}
+
+\begin{itemize}
+  \item \textbf{Functionality.} Generation, stop, retry, follow-up, rating, copy, history search / pagination / export / deletion for all three entries passed browser checks; sign-out works from the workspace navigation.
+  \item \textbf{Roles and classes.} Student and teacher portals, the required student class, portal mismatch handling, administrator class assignment and teacher class scoping were verified at both API and browser level.
+  \item \textbf{Dashboard.} KPIs, type distribution, high- and low-rated answers (range and class filters, full export), frequent question topics (weekly / monthly / custom range, class filter), alert handling, teacher class card and CSV export were all verified.
+  \item \textbf{Quality.} All 25 server and 21 client unit tests passed; type checks, build and secret scan passed; all three CI jobs are complete.
+  \item \textbf{Performance.} Streaming first-token and full-round times fall in the range 0.43--3.66 seconds, meeting classroom interaction needs; the editor chunk avoids first-screen overhead.
+  \item \textbf{Security.} Authentication, portal matching, class-scope enforcement, ownership checks, type whitelist, rate limits, body-size limits and secret scanning were all verified.
+  \item \textbf{Delivery recommendation.} The current version can be deployed for classroom teaching and further data collection; ISS-01 must be addressed before multi-instance deployment, and the remaining low-severity items can be improved in later rounds.
+\end{itemize}

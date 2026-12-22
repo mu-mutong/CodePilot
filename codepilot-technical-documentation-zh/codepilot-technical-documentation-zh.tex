@@ -1,0 +1,120 @@
+\documentclass[11pt,a4paper,fontset=windows]{ctexart}
+
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{amsmath,amssymb}
+\usepackage{textcomp}
+\usepackage{hyperref}
+
+\graphicspath{{figures/}}
+
+\definecolor{cpblue}{HTML}{2563EB}
+\definecolor{cpink}{HTML}{1F2937}
+\definecolor{cpcode}{HTML}{F8FAFC}
+\definecolor{cpframe}{HTML}{CBD5E1}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=cpblue,
+  urlcolor=cpblue,
+  citecolor=cpblue,
+  bookmarksnumbered=true,
+  pdftitle={CodePilot：C 语言课程 AI 助教技术文档},
+  pdfauthor={CodePilot 项目组}
+}
+
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{0pt}
+\setlength{\tabcolsep}{4pt}
+\setlength{\emergencystretch}{2.5em}
+\setlist[itemize]{leftmargin=1.6em,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=1.9em,itemsep=2pt,topsep=3pt}
+
+\titleformat{\section}{\Large\bfseries\color{cpink}}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\large\bfseries\color{cpink}}{\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\color{cpink}}{\thesubsubsection}{0.6em}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small CodePilot —— 技术文档}
+\fancyhead[R]{\small\nouppercase{\leftmark}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstdefinestyle{base}{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  rulecolor=\color{cpframe},
+  backgroundcolor=\color{cpcode},
+  framesep=6pt,
+  xleftmargin=6pt,
+  xrightmargin=6pt,
+  aboveskip=8pt,
+  belowskip=8pt,
+  postbreak=\mbox{\textcolor{gray}{$\hookrightarrow$}\space}
+}
+\lstset{style=base}
+
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\tabhead}[1]{\textbf{\small #1}}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{2.2cm}
+  {\Huge\bfseries CodePilot\par}
+  \vspace{0.5cm}
+  {\Large 面向 C 语言课程的 AI 教学助手\par}
+  \vspace{1.4cm}
+  {\large 技术文档\par}
+  \vspace{0.3cm}
+  {\large 需求规格、系统设计、UI/UX 设计、用户手册、\\运维维护、测试报告\par}
+  \vfill
+  \begin{tabular}{rl}
+    \textbf{版本：} & 2.1 \\
+    \textbf{日期：} & 2026 年 12 月 \\
+    \textbf{系统：} & CodePilot（React、Node.js、Socket.IO、MongoDB、DeepSeek） \\
+    \textbf{状态：} & 当前实现 \\
+  \end{tabular}
+  \vspace{1.5cm}
+\end{titlepage}
+
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\listoffigures
+\clearpage
+\listoftables
+\clearpage
+\pagenumbering{arabic}
+
+\input{sections/01-requirements}
+\clearpage
+\input{sections/02-system-design}
+\clearpage
+\input{sections/03-ui-ux}
+\clearpage
+\input{sections/04-user-manual}
+\clearpage
+\input{sections/05-operations}
+\clearpage
+\input{sections/06-test-report}
+
+\end{document}

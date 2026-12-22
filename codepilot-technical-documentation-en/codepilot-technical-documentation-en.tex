@@ -1,0 +1,124 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{amsmath,amssymb}
+\usepackage{textcomp}
+\usepackage{hyperref}
+
+\graphicspath{{figures/}}
+
+\definecolor{cpblue}{HTML}{2563EB}
+\definecolor{cpink}{HTML}{1F2937}
+\definecolor{cpcode}{HTML}{F8FAFC}
+\definecolor{cpframe}{HTML}{CBD5E1}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=cpblue,
+  urlcolor=cpblue,
+  citecolor=cpblue,
+  bookmarksnumbered=true,
+  pdftitle={CodePilot: Technical Documentation},
+  pdfauthor={CodePilot Project}
+}
+
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{0pt}
+\setlength{\tabcolsep}{4pt}
+\setlength{\emergencystretch}{2.5em}
+\setlist[itemize]{leftmargin=1.4em,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=1.7em,itemsep=2pt,topsep=3pt}
+
+\titleformat{\section}{\Large\bfseries\color{cpink}}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\large\bfseries\color{cpink}}{\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\color{cpink}}{\thesubsubsection}{0.6em}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small CodePilot -- Technical Documentation}
+\fancyhead[R]{\small\nouppercase{\leftmark}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstdefinestyle{base}{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  rulecolor=\color{cpframe},
+  backgroundcolor=\color{cpcode},
+  framesep=6pt,
+  xleftmargin=6pt,
+  xrightmargin=6pt,
+  aboveskip=8pt,
+  belowskip=8pt,
+  postbreak=\mbox{\textcolor{gray}{$\hookrightarrow$}\space}
+}
+\lstset{style=base}
+
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\tabhead}[1]{\textbf{\small #1}}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{2.2cm}
+  {\Huge\bfseries CodePilot\par}
+  \vspace{0.5cm}
+  {\Large An AI Teaching Assistant for C Programming\par}
+  \vspace{1.4cm}
+  {\large Technical Documentation\par}
+  \vspace{0.3cm}
+  {\large Requirements, System Design, UI/UX Design, User Guide,\\ Operations and Maintenance, Test Report\par}
+  \vfill
+  \begin{tabular}{rl}
+    \textbf{Version:} & 2.1 \\
+    \textbf{Date:} & December 2026 \\
+    \textbf{System:} & CodePilot (React, Node.js, Socket.IO, MongoDB, DeepSeek) \\
+    \textbf{Status:} & Current implementation
+  \end{tabular}
+  \vspace{1.5cm}
+\end{titlepage}
+
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\listoffigures
+\clearpage
+\listoftables
+\clearpage
+\pagenumbering{arabic}
+
+\input{sections/01-requirements}
+\clearpage
+\input{sections/02-system-design}
+\clearpage
+\input{sections/03-ui-ux}
+\clearpage
+\input{sections/04-user-manual}
+\clearpage
+\input{sections/05-operations}
+\clearpage
+\input{sections/06-test-report}
+
+\end{document}

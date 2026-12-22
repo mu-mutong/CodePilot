@@ -1,0 +1,477 @@
+\section{Operations and Maintenance Manual}
+
+\subsection{System Requirements}
+
+\subsubsection{Hardware Requirements}
+
+\begin{longtable}{@{}p{2.2cm}p{2.8cm}p{2.8cm}p{7.4cm}@{}}
+\toprule
+\tabhead{Component} & \tabhead{Minimum} & \tabhead{Recommended} & \tabhead{Production suggestion} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Component} & \tabhead{Minimum} & \tabhead{Recommended} & \tabhead{Production suggestion} \\
+\midrule
+\endhead
+CPU & 2 cores & 4 cores & 8 cores or more \\
+Memory & 4 GB & 8 GB & 16 GB or more \\
+Storage & 20 GB & 50 GB & 100 GB+ SSD \\
+Network & 10 Mbps & 100 Mbps & 1 Gbps \\
+\bottomrule
+\end{longtable}
+
+\begin{quote}
+Model inference runs on the DeepSeek side; the local machine mainly handles HTTP / WebSocket connections, prompt assembly and streaming forwarding, so CPU and memory pressure is modest. Memory must leave headroom for concurrent Socket connections and the in-process rate-limit cache.
+\end{quote}
+
+\subsubsection{Software Requirements}
+
+\begin{longtable}{@{}p{2.6cm}p{3.5cm}p{9.1cm}@{}}
+\toprule
+\tabhead{Component} & \tabhead{Version} & \tabhead{Notes} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Component} & \tabhead{Version} & \tabhead{Notes} \\
+\midrule
+\endhead
+Operating system & Windows 10/11, Linux, macOS & The development environment was tested on Windows with Node 22. \\
+Node.js & 18+ (tested v22.23.4) & Versions below 18 lack \code{fetch} and similar capabilities. \\
+npm & Bundled with Node & The repository uses only \code{package-lock.json}, not yarn. \\
+MongoDB & 4.4+ (tested 8.2) & Defaults to local \code{27017}; authentication may be disabled. \\
+clang-format & Optional & Code Reading and Error Diagnosis format C code first; degrades automatically when absent. \\
+Nginx & Optional & Used in production for HTTPS termination, static assets and reverse proxying. \\
+PM2 & Optional & Node process supervision and log management. \\
+\bottomrule
+\end{longtable}
+
+\begin{quote}
+The current version \textbf{does not use Redis} and does not require Monaco Editor; the code editor is a lazily loaded CodeMirror 6.
+\end{quote}
+
+\subsection{Installation and Configuration}
+
+\subsubsection{Getting the Code and Installing Dependencies}
+
+\begin{lstlisting}[style=base,language=bash]
+git clone https://github.com/mu-mutong/CodePilot.git
+cd CodePilot
+npm ci          # exact install from package-lock.json (both workspaces)
+\end{lstlisting}
+
+Notes:
+
+\begin{itemize}
+  \item Use \code{npm ci}, not \code{npm install --workspaces} (the latter skips root dependencies, so \code{lerna} is missing).
+  \item Do not run \code{yarn install}; the repository does not use yarn.
+  \item Add dependencies per workspace, for example \code{npm install <package> -w packages/server}.
+\end{itemize}
+
+\subsubsection{Environment Variables}
+
+\begin{lstlisting}[style=base,language=bash]
+cp packages/server/.env.example packages/server/.env
+cp packages/client/.env.example packages/client/.env
+\end{lstlisting}
+
+\textbf{Required keys in \code{packages/server/.env}}
+
+\begin{longtable}{@{}p{5.0cm}p{10.2cm}@{}}
+\toprule
+\tabhead{Variable} & \tabhead{Description} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Variable} & \tabhead{Description} \\
+\midrule
+\endhead
+\code{MONGODB\_URI} & MongoDB connection string; default \code{mongodb://localhost:27017/CodePilot}. \\
+\code{OPENAI\_API\_KEY} & DeepSeek API key; kept only in this file and never written into code or templates. \\
+\code{OPENAI\_ORG\_ID} & Not used by DeepSeek, but the code checks that the key exists; \textbf{leave it empty but do not delete the line}. \\
+\code{JWT\_SECRET} & Independent JWT signing secret, at least 16 characters and different from \code{SESSION\_EXPIRY}. \\
+\code{REFRESH\_TOKEN\_SECRET} & Refresh-token signing secret. \\
+\code{COOKIE\_SECRET} & Session and cookie signing secret. \\
+\code{SESSION\_EXPIRY} & Session lifetime in seconds. \\
+\code{REFRESH\_TOKEN\_EXPIRY} & Refresh-token lifetime in seconds. \\
+\code{PORT\_PREFIX} + \code{NODE\_APP\_INSTANCE} & The back-end port is the \textbf{string concatenation} of the two, default \code{"3000"} + \code{"1"} = \code{30001}. \\
+\code{WHITELISTED\_DOMAINS} & Allowed cross-origin front-end addresses, comma separated. \\
+\code{BASE\_URL} & Model endpoint, default \code{https://api.deepseek.com}. \\
+\bottomrule
+\end{longtable}
+
+\textbf{Optional variables}
+
+\begin{longtable}{@{}p{6.0cm}p{9.2cm}@{}}
+\toprule
+\tabhead{Variable} & \tabhead{Description} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Variable} & \tabhead{Description} \\
+\midrule
+\endhead
+\code{CODEX\_FIRST\_TOKEN\_TIMEOUT\_MS} & First-token timeout in milliseconds, default 20000. \\
+\code{CODEX\_TOTAL\_TIMEOUT\_MS} & Total round timeout in milliseconds, default 45000. \\
+\code{CLANG\_FORMAT\_PATH} & Absolute path to clang-format; when empty it is looked up on \code{PATH}. \\
+\code{NODE\_ENV} & \code{development} in development. \\
+\bottomrule
+\end{longtable}
+
+\textbf{\code{packages/client/.env}}
+
+\begin{longtable}{@{}p{4.6cm}p{10.6cm}@{}}
+\toprule
+\tabhead{Variable} & \tabhead{Description} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Variable} & \tabhead{Description} \\
+\midrule
+\endhead
+\code{VITE\_\allowbreak DEV\_\allowbreak API\_\allowbreak URL} & Back-end address in development, for example \code{http://localhost:30001}. \\
+\code{VITE\_PROD\_API\_URL} & Back-end address in production (written into the front-end bundle at build time). \\
+\bottomrule
+\end{longtable}
+
+When a required variable is missing, the back end throws \code{... not set in .env} at startup; a \code{JWT\_SECRET} that is too short or equal to \code{SESSION\_EXPIRY} also prevents startup. When \code{VITE\_\allowbreak DEV\_\allowbreak API\_\allowbreak URL} is missing, the front end shows a blank page and logs an error in the console.
+
+\subsubsection{Starting MongoDB}
+
+\begin{itemize}
+  \item For local development, make sure \code{mongod} is running and the instance pointed to by \code{MONGODB\_URI} is reachable.
+  \item If the back end cannot connect to the database it prints \code{[Terminating] Error connecting to MongoDB} and exits without listening on a port.
+  \item Check with \code{mongosh --eval "db.runCommand({ping:1})"} or \code{netstat -ano | findstr :27017}.
+\end{itemize}
+
+\subsubsection{Data Migration}
+
+When upgrading from an older version (old records were stored under \code{users.responses}, and a student's class used to be kept in \code{lastName}), run the migration once:
+
+\begin{lstlisting}[style=base,language=bash]
+cd packages/server
+npm run migrate
+\end{lstlisting}
+
+The migration script is idempotent. It backfills \code{userId} on old records into the \code{responses} collection, creates the compound index, and copies the class note stored in a student's \code{lastName} into the new \code{className} field (the output field \code{classBackfilled} reports how many accounts were updated; accounts that already have a class are left alone). Without the migration, ownership checks and history queries fall back to a compatibility branch, but with lower performance, and students would have no class until their records are corrected.
+
+\subsubsection{Initial Accounts and Classes}
+
+\begin{itemize}
+  \item Students and teachers register themselves through the sign-up form (or \code{POST /api/auth/signup} with \code{role} and, for students, \code{className}).
+  \item Administrators cannot self-register. Register a normal account first, then promote it:
+  \begin{lstlisting}[style=base,language=bash]
+mongosh "mongodb://localhost:27017/CodePilot" --eval \
+  'db.users.updateOne({username:"your-name"},{$set:{role:"admin"}})'
+  \end{lstlisting}
+  \item Teachers start with an empty class list. After an administrator signs in, assign classes from the dashboard ``Teachers \& classes'' card or with \code{POST /api/admin/update-user-classes} (\code{\{userId, classes\}}, up to 20 classes).
+\end{itemize}
+
+\subsection{Development Run and Production Deployment}
+
+\subsubsection{Local Development}
+
+\begin{lstlisting}[style=base,language=bash]
+npm run dev
+\end{lstlisting}
+
+The log should show:
+
+\begin{lstlisting}[style=base]
+client:   vite v2.9.10 dev server running at:  http://localhost:3000/
+server:   Express server listening at http://localhost:30001
+\end{lstlisting}
+
+The two processes can also be started separately (one terminal each):
+
+\begin{lstlisting}[style=base,language=bash]
+cd packages/server && ../../node_modules/.bin/ts-node -T server.ts
+cd packages/client && ../../node_modules/.bin/vite --port 3000
+\end{lstlisting}
+
+\begin{quote}
+Starting the front end from the repository root will not find \code{index.html}; enter \code{packages/client} first.
+\end{quote}
+
+\subsubsection{Production Build}
+
+\begin{lstlisting}[style=base,language=bash]
+npm run build --workspace client
+# output in packages/client/dist/: index.html and assets/* (main bundle, styles, lazy code-editor chunk)
+\end{lstlisting}
+
+The server can be run directly with \code{ts-node -T server.ts}, or built with \code{npm run build --workspace server} and started with \code{node dist/server.js} (note that the \code{start} script runs \code{tsc} and outputs to \code{dist/}).
+
+\subsubsection{Process Supervision with PM2}
+
+\begin{lstlisting}[style=base,language=bash]
+npm install -g pm2
+cd packages/server
+pm2 start server.ts --name "codepilot-server" --interpreter ts-node -- -T
+pm2 save
+pm2 startup
+\end{lstlisting}
+
+\begin{quote}
+In the current version the rate limiter, the Socket concurrency counters and the frequent-topic cache all live in process memory, so \textbf{a single instance is recommended}. For multiple instances, shared storage or session stickiness is required; see Section~\ref{sec:scaling}.
+\end{quote}
+
+\subsubsection{Nginx Reverse Proxy (Optional)}
+
+\begin{lstlisting}[style=base]
+server {
+    listen 80;
+    server_name yourdomain.com;
+
+    # Front-end static files
+    location / {
+        root /path/to/CodePilot/packages/client/dist;
+        try_files $uri $uri/ /index.html;
+    }
+
+    # REST API
+    location /api/ {
+        proxy_pass http://127.0.0.1:30001;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Socket.IO (requires Upgrade)
+    location /socket.io/ {
+        proxy_pass http://127.0.0.1:30001;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_read_timeout 75s;
+    }
+}
+\end{lstlisting}
+
+After enabling the site, run \code{nginx -t \&\& systemctl reload nginx}. In production also configure an HTTPS certificate and security response headers.
+
+\subsection{Health Checks and Self-Check}
+
+\begin{itemize}
+  \item Health check: \code{curl\allowbreak\ http://\allowbreak localhost:30001/\allowbreak healthz} returns \code{\{"status":\allowbreak"ok",\allowbreak"db":\allowbreak"up",\allowbreak"uptime":\allowbreak...\}} when both the process and MongoDB are healthy; a database failure returns 503.
+  \item Four-step self-check:
+  \begin{enumerate}
+    \item \code{curl -i http://localhost:30001/healthz} returns 200;
+    \item \code{http://localhost:3000/login} opens and allows sign-up / sign-in;
+    \item asking one Concept Q\&A question shows body text, suggested follow-ups and the rating bar within 10 seconds;
+    \item the top right of the page shows the first name, avatar and the ``Sign out'' button; clicking it returns to the sign-in page.
+  \end{enumerate}
+\end{itemize}
+
+\subsection{Monitoring and Logs}
+
+\subsubsection{Logs}
+
+The server writes structured JSON logs to standard output (PM2 collects them under \code{\textasciitilde/.pm2/logs/}):
+
+\begin{longtable}{@{}p{5.0cm}p{10.2cm}@{}}
+\toprule
+\tabhead{\code{evt}} & \tabhead{Contents} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{\code{evt}} & \tabhead{Contents} \\
+\midrule
+\endhead
+\code{startup} & Listening port and Node version. \\
+\code{http} & Request ID, method, path, status code, duration and user ID (only \code{/api/*} and \code{/healthz}). \\
+\code{generation} & User, component, type, duration, model call count, prompt / completion tokens and truncation flag. \\
+\code{truncated} & Model output was truncated because of length. \\
+\code{unhandledRejection} / \code{uncaughtException} & Uncaught exceptions. \\
+\code{shutdown} / \code{shutdown\_error} & Graceful shutdown process. \\
+\bottomrule
+\end{longtable}
+
+Every HTTP response carries an \code{x-request-id} response header, making it easy to correlate logs by ID.
+
+\subsubsection{Monitoring Suggestions}
+
+\begin{itemize}
+  \item Use an external probe to request \code{/healthz} periodically and alert after repeated failures.
+  \item Watch the duration and token usage in \code{generation} logs, as well as the number of \code{truncated} events.
+  \item Watch the 429 / 5xx ratio and process memory usage.
+  \item PM2 built-in monitoring can be used: \code{pm2 status}, \code{pm2 logs codepilot-server}, \code{pm2 monit}.
+\end{itemize}
+
+\subsubsection{Log Rotation}
+
+With PM2, install \code{pm2-logrotate}, or use system \code{logrotate} to rotate log files daily, compress them and keep 14 days.
+
+\subsection{Backup and Restore}
+
+\subsubsection{Backup Strategy}
+
+\begin{longtable}{@{}p{4.0cm}p{3.0cm}p{8.2cm}@{}}
+\toprule
+\tabhead{Type} & \tabhead{Frequency} & \tabhead{Contents} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Type} & \tabhead{Frequency} & \tabhead{Contents} \\
+\midrule
+\endhead
+Full database backup & Daily (off-peak) & \code{mongodump} export of the \code{CodePilot} database. \\
+Configuration backup & On change & \code{.env} template and Nginx configuration (secrets stored separately and securely). \\
+Pre-deployment snapshot & Before every upgrade & Database backup plus a record of the current version. \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Database Backup Script}
+
+\begin{lstlisting}[style=base,language=bash]
+#!/bin/bash
+BACKUP_DIR="/backup/codepilot"
+DATE=$(date +%Y%m%d_%H%M%S)
+mkdir -p "$BACKUP_DIR"
+mongodump --db CodePilot --out "$BACKUP_DIR/$DATE"
+tar -czf "$BACKUP_DIR/codepilot_$DATE.tar.gz" -C "$BACKUP_DIR/$DATE" .
+rm -rf "$BACKUP_DIR/$DATE"
+find "$BACKUP_DIR" -name "codepilot_*.tar.gz" -mtime +30 -delete
+echo "Backup completed: codepilot_$DATE.tar.gz"
+\end{lstlisting}
+
+Cron example (daily at 02:00):
+
+\begin{lstlisting}[style=base]
+0 2 * * * /usr/local/bin/backup-codepilot.sh >> /var/log/codepilot-backup.log 2>&1
+\end{lstlisting}
+
+\subsubsection{Restore}
+
+\begin{lstlisting}[style=base,language=bash]
+tar -xzf codepilot_20261222_020000.tar.gz -C /tmp/restore
+mongorestore --db CodePilot --drop /tmp/restore/CodePilot
+\end{lstlisting}
+
+After restoring, restart the back end and verify with \code{/healthz}; if an old backup is restored, refresh tokens and alert handling status return to the backup point in time.
+
+\subsection{Security Maintenance}
+
+\subsubsection{Routine Checklist}
+
+\begin{itemize}[label={$\square$}]
+  \item \code{.env} is not committed to the repository and \code{git status} shows no unexpected files.
+  \item The model API key is valid and exists only in the server-side \code{.env}.
+  \item \code{JWT\_SECRET}, \code{REFRESH\_TOKEN\_SECRET} and \code{COOKIE\_SECRET} are independent random strings of at least 16 characters.
+  \item \code{WHITELISTED\_DOMAINS} contains only the front-end addresses actually in use.
+  \item After dependency updates, \code{npm test}, \code{tsc} and the build are re-run.
+  \item Teacher accounts and their assigned classes are reviewed at the start of each term (dashboard ``Teachers \& classes'' card).
+  \item The number of pending \code{alerts} and high-risk alerts is checked regularly.
+  \item Database backups are verified to be restorable.
+  \item Disk, memory and log usage are checked.
+\end{itemize}
+
+\subsubsection{Secret and Commit Protection}
+
+\begin{itemize}
+  \item \code{.gitignore} ignores all \code{.env*} files, keeping only the templates.
+  \item After cloning the repository, make sure \code{git config core.hooksPath} is \code{.githooks}; the pre-commit hook blocks \code{.env} files and suspected secrets.
+  \item Local self-check: \code{npm run check:secrets}; the \code{secrets} job in CI scans tracked files once more.
+  \item If a secret leaks: revoke and regenerate the key immediately $\rightarrow$ fix the code $\rightarrow$ remove the leaking commits from the git history $\rightarrow$ update \code{.env} and restart the service. Deleting only the latest commit is not enough to erase the history.
+\end{itemize}
+
+\subsubsection{Token and Password Policy}
+
+\begin{itemize}
+  \item Passwords are 8--128 characters and stored as salted hashes.
+  \item Access-token lifetime is controlled by \code{SESSION\_EXPIRY}; refresh-token lifetime is controlled by \code{REFRESH\_TOKEN\_EXPIRY}, and every refresh rotates the token so that the old token becomes invalid.
+  \item Each user keeps at most 5 refresh tokens.
+  \item Failed sign-ins (same IP + username) are limited to 8 per 15 minutes; the API limit is 600 requests/minute/IP; generation is limited to 30 per 5 minutes per user, 2 concurrent rounds per user and 25 rounds site-wide.
+\end{itemize}
+
+\subsection{Performance and Scaling}
+\label{sec:scaling}
+
+\begin{itemize}
+  \item \textbf{Indexes.} \code{responses} has a compound index \code{\{ userId: 1, time: -1 \}} for cursor-paginated history; \code{users.username} has a unique index.
+  \item \textbf{Response trimming.} History endpoints omit the \code{raw} field and return only the fields needed for rendering.
+  \item \textbf{Front-end chunking.} The CodeMirror editor is loaded on demand (about 429.75 KiB in the production build, 140.79 KiB gzipped), while the initial main bundle is about 360.85 KiB (105.82 KiB gzipped) and the stylesheet about 69.71 KiB (12.93 KiB gzipped).
+  \item \textbf{Caching.} Frequent question topics are cached for 10 minutes per ``range + language + class scope'', with at most 40 entries; concurrent requests for the same key are merged into one model call.
+  \item \textbf{Dashboard queries.} Class scope is resolved once per request by looking up student IDs for the class list; every query then uses \code{userId: \{\$in: userIds\}}, which stays selective as the class list grows.
+  \item \textbf{Rate limiting.} The in-memory rate limiter expires by window and is swept periodically, suitable for single-process deployment.
+  \item \textbf{Scaling notes.} For multiple instances, the following is required:
+  \begin{enumerate}
+    \item enable IP-based session stickiness (\code{ip\_hash}) in Nginx or connect a Socket.IO Redis adapter so that the handshake and events of one connection reach the same instance;
+    \item replace the in-memory rate limiter and frequent-topic cache with shared storage (such as Redis), or accept per-instance rate limits;
+    \item share the same MongoDB across instances.
+  \end{enumerate}
+\end{itemize}
+
+\subsection{Troubleshooting}
+
+\begin{longtable}{@{}p{4.2cm}p{4.2cm}p{6.8cm}@{}}
+\toprule
+\tabhead{Symptom} & \tabhead{Likely cause} & \tabhead{Action} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Symptom} & \tabhead{Likely cause} & \tabhead{Action} \\
+\midrule
+\endhead
+Back-end log shows only \code{[Terminating] Error connecting to MongoDB}, nothing listens on 30001 & MongoDB is not running or the URI is wrong & Start \code{mongod} and check \code{MONGODB\_URI}. \\
+Back end throws \code{... not set in .env} at startup & A required key is missing from \code{.env} (often the \code{OPENAI\_ORG\_ID} line was deleted) & Fill in all keys according to the template. \\
+Startup throws \code{JWT\_SECRET must be an independent secret} / \code{too short} & \code{JWT\_SECRET} equals \code{SESSION\_EXPIRY} or is shorter than 16 characters & Use an independent random string. \\
+\code{npm run dev} reports \code{lerna: command not found} & \code{npm install --workspaces} was used & Use \code{npm ci} instead. \\
+Front end is blank, console shows \code{VITE\_DEV\_API\_URL not set in .env} & \code{packages/client/.env} is missing & Copy the template and fill in the back-end address. \\
+Sign-in does nothing / requests blocked by CORS & The front-end address is not in the whitelist & Add the front-end address to \code{WHITELISTED\_DOMAINS} and restart. \\
+Sign-in returns 403 \code{RoleMismatch} & The account role does not match the selected portal & Switch the portal on the login form (teacher portal accepts teacher and admin, student portal accepts student) and retry. \\
+Sign-up returns 400 \code{ClassError} & A student account was submitted without \code{className} & Fill in the class on the sign-up form or send \code{className} in the request. \\
+Sign-up returns 400 \code{RoleError} & \code{role} is neither \code{student} nor \code{teacher} & Only students and teachers can self-register; promote administrators separately. \\
+A teacher's dashboard is empty or returns 403 \code{Class access required} & No class assigned to the teacher, or the requested class is outside the assignment & Assign classes in the ``Teachers \& classes'' card as an administrator, then refresh. \\
+Question keeps spinning & Back end not listening, Socket handshake failed or model key invalid & Check \code{/healthz}, the browser console and server logs. \\
+Answer reports ``model response timed out'' & High model-side latency or network problem & Check the \code{CODEX\_*\_TIMEOUT\_MS} settings and the model service status; retry later. \\
+API returns 429 & Rate limit triggered & Wait for the \code{Retry-After} seconds and retry; check for abnormal request bursts. \\
+API returns 413 & Request body exceeds 512 KB & Shorten the code or the question. \\
+Generated answer not visible in history & Record was not completed (empty shells are filtered) & Check the server log \code{codex request failed} and retry generation. \\
+Dashboard frequent topics return 502 & Model call failed or returned unparseable output & Check the \code{frequent topics failed} log and click ``Retry'' later. \\
+Sign-in state or generation events abnormal with multiple instances & Socket not sticky / rate limits not shared & Configure sticky sessions or run a single instance. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Upgrade Procedure}
+
+\begin{lstlisting}[style=base,language=bash]
+# 1. Backup
+mongodump --db CodePilot --out /backup/pre-update/$(date +%Y%m%d_%H%M%S)
+
+# 2. Pull code and install dependencies
+git pull origin main
+npm ci
+
+# 3. Run migration (if the release includes data migration)
+cd packages/server && npm run migrate && cd ../..
+
+# 4. Type check, test and build
+npx tsc --noEmit -p packages/server/tsconfig.json
+npx tsc --noEmit -p packages/client/tsconfig.json
+npm test
+npm run check:secrets
+npm run build --workspace client
+
+# 5. Restart and verify
+pm2 restart codepilot-server
+curl http://localhost:30001/healthz
+\end{lstlisting}
+
+\subsection{Deployment Topology}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{fig-deployment.png}
+  \caption{Deployment topology.}
+  \label{fig:deployment-ops}
+\end{figure}
+
+\subsection{Contact and Support}
+
+\begin{itemize}
+  \item Repository: \code{https://github.com/mu-mutong/CodePilot}
+  \item Issue reporting: submit through repository issues with the time, symptom, request ID and relevant logs (do not paste API keys or \code{.env} contents).
+  \item Emergencies: preserve the logs first; if necessary stop the service and restore from the most recent backup.
+\end{itemize}

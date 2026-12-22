@@ -1,0 +1,365 @@
+\section{Software Requirements Specification}
+
+\subsection{Introduction}
+
+\subsubsection{Purpose}
+
+This document defines the functional and non-functional requirements of CodePilot, an AI teaching assistant for introductory C programming courses. Students describe in natural language where they are stuck; the system answers through one of three fixed entries with a structured, concise response and follow-up suggestions. Every interaction is stored for teaching analysis and later research. Teachers and administrators use a role-aware teaching dashboard to follow class-level usage, ratings, frequent sticking points and sensitive-question alerts.
+
+CodePilot is deliberately not a code generator. It does not hand out complete runnable programs. Instead it gives the location of a problem, the idea behind a solution, short code fragments and a direction, so that students finish the work themselves.
+
+\subsubsection{Scope}
+
+The system consists of a web client for students and teachers, a REST service for authentication and data management, a Socket.IO service for streaming generation, a MongoDB data store, and a server-side proxy to the DeepSeek large language model API. Accounts are split into students (bound to one class) and teachers (assigned one or more classes by an administrator). The current version is a TypeScript monorepo containing a React single-page application and a Node.js/Express server.
+
+\subsubsection{System Overview}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-architecture.png}
+  \caption{Overall system architecture: client, server, data store and external model service.}
+  \label{fig:architecture}
+\end{figure}
+
+Figure~\ref{fig:architecture} shows the four layers of the system. The browser hosts a React single-page application. The server combines Express REST routes with a Socket.IO pipeline. MongoDB stores users, responses and alerts. All model calls go through the server, which keeps the API key away from the client.
+
+\subsubsection{Definitions}
+
+\begin{longtable}{@{}p{4.2cm}p{11.4cm}@{}}
+\toprule
+\tabhead{Term} & \tabhead{Meaning} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Term} & \tabhead{Meaning} \\
+\midrule
+\endhead
+Entry & One of the three fixed ways to ask: Concept Q\&A, Code Reading, or Error Diagnosis. \\
+Round & One main question and its answer. Follow-ups asked inside the round stay in the same collapsible window. \\
+Follow-up & A follow-up question attached to the current round that does not open a new window. \\
+Answer marker protocol & Fixed markers in the model output that delimit the body, sections, code, follow-up suggestions and other fields. \\
+Alert & A record left for the teacher when a student's question touches on psychological distress, campus relationships, ethics or similar topics. \\
+Frequent question topics & Knowledge points distilled by the model from cleaned and deduplicated student questions in a selected date range and class scope. \\
+Portal & The student or teacher entry chosen on the login / sign-up form. An account can only sign in through the portal that matches its role. \\
+Teaching class & A class label such as ``2023 class 1''. A student belongs to exactly one class; a teacher is assigned one or more classes by an administrator and sees only students in those classes. \\
+Data scope & The set of classes a dashboard request may read. Administrators read the whole school or one class; teachers read only their assigned classes. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Overall Description}
+
+\subsubsection{User Roles}
+
+\begin{longtable}{@{}p{3.6cm}p{5.4cm}p{6.6cm}@{}}
+\toprule
+\tabhead{Role} & \tabhead{Description} & \tabhead{Main Capabilities} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Role} & \tabhead{Description} & \tabhead{Main Capabilities} \\
+\midrule
+\endhead
+Student (\code{student}; legacy \code{user}) & Classroom learner; the default role and the only role students can self-register. Bound to one class. & Sign in through the student portal, ask through three entries, follow up in the round, rate and comment, search/export/delete history. \\
+Teacher (\code{teacher}) & Course teacher; self-registers through the teacher portal with no classes, then receives classes from an administrator. & Teaching dashboard scoped to assigned classes: KPIs, type distribution, high/low-rated answers, frequent question topics, alert handling within those classes, CSV export. \\
+Administrator (\code{admin}) & Course lead or system administrator. Cannot self-register; promoted from an existing account. & Everything a teacher can do across all classes, teacher class assignment, role changes, research annotation pages and raw-data endpoints. \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Operating Environment}
+
+\begin{itemize}
+  \item \textbf{Client:} modern browsers (target range Chrome 120+, Edge 120+, Firefox 120+, Safari 17+) with responsive desktop and mobile layouts.
+  \item \textbf{Server:} Node.js 18+ (tested on v22.23.4), Express 4 and Socket.IO 4, listening on port 30001 by default.
+  \item \textbf{Data store:} MongoDB (tested on 8.2) accessed through Mongoose.
+  \item \textbf{External service:} DeepSeek Chat API (\code{https://api.deepseek.com}, model \code{deepseek-chat}), called in streaming mode through the OpenAI Node SDK.
+\end{itemize}
+
+\subsubsection{Constraints and Assumptions}
+
+\begin{itemize}
+  \item The front end uses React 18, Vite and TypeScript; the back end uses Node.js, Express and TypeScript.
+  \item MongoDB is the primary database. No external cache such as Redis is required.
+  \item The model API key exists only in the server-side \code{.env} file and is never exposed to the client.
+  \item Answers must obey five hard teaching rules: length control, content anchoring, downgrade instead of ghost-writing, layered handling of sensitive topics, and no entanglement in controversial issues (see Section~2.6 of the System Design Document).
+  \item Students use the system in Chinese or English. The interface language and the model output language stay consistent.
+  \item Class names are free text chosen by the school (for example ``2023 class 1''); the system stores and compares them as trimmed strings and does not maintain a separate class catalogue.
+\end{itemize}
+
+\subsection{Functional Requirements}
+
+\subsubsection{Users, Roles and Authentication}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endhead
+FR-01 & The login / sign-up page offers a \textbf{student} / \textbf{teacher} portal switch. Sign-up carries the chosen \code{role} (\code{student} or \code{teacher} only) and, for students, \code{className}. Administrator accounts cannot self-register; any other role returns 400 \code{RoleError}. & High \\
+FR-02 & A user signs up with username, password and name (\code{firstName} required, \code{lastName} optional). Usernames are 3--32 characters; passwords are 8--128 characters. A student must supply a class (up to 50 characters); a missing class returns 400 \code{ClassError}. Teacher accounts start with an empty class list. & High \\
+FR-03 & A user signs in with username, password and portal. The portal must match the account role: the teacher portal accepts \code{teacher} and \code{admin}; the student portal accepts \code{student} and legacy \code{user}. A mismatch returns 403 \code{RoleMismatch} with a hint to switch portals, and is checked only after the password succeeds. Failed attempts are rate limited, and error messages do not reveal whether an account exists. & High \\
+FR-04 & The system issues an access token (JWT) and a refresh token in a signed cookie. Each refresh rotates the refresh token and invalidates the old one immediately. & High \\
+FR-05 & The system supports four roles: \code{admin}, \code{teacher}, \code{student} and legacy \code{user}. An administrator can change other accounts' roles. & Medium \\
+FR-06 & Protected pages and endpoints verify the login state. The dashboard \code{/dashboard} is available to administrators and teachers; teachers can read only students in the classes assigned to them, and requests for unassigned classes are rejected with 403. Research annotation pages and raw-data endpoints stay administrator-only. & High \\
+FR-07 & An administrator can assign classes to teacher accounts from the dashboard ``Teachers \& classes'' card (or \code{POST /api/admin/update-user-classes}). The target must be a teacher account; up to 20 classes are stored, deduplicated, and the change takes effect immediately. & High \\
+FR-08 & A user can sign out from the button in the top-right corner of the workspace and of the layout pages. The client clears the local session, disconnects the socket and returns to the login page; the server removes the current refresh token and clears the cookie. & Medium \\
+\bottomrule
+\end{longtable}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.96\linewidth]{fig-auth-flow.png}
+  \caption{Authentication, portal check and refresh-token rotation.}
+  \label{fig:auth-flow}
+\end{figure}
+
+\subsubsection{Intelligent Assistant (Three Entries)}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endhead
+FR-09 & The system offers exactly three side-by-side entries: Concept Q\&A (one idea I do not get), Code Reading (what does this code do), and Error Diagnosis (where it breaks and why). & High \\
+FR-10 & Concept Q\&A takes one natural-language question and returns an explanation, an everyday analogy and a short code fragment. It does not output multi-line runnable programs. & High \\
+FR-11 & Code Reading takes a C code block and one question about it, and returns an overall explanation, section-by-section notes, the reason behind the asked line, line-by-line comments and a small usage example. & High \\
+FR-12 & Error Diagnosis takes C code and a symptom, and returns likely problem locations, error types and directions for fixing the code, without handing out the corrected full program. & High \\
+FR-13 & All three entries support in-round follow-ups. Follow-ups and the main question share one collapsible window; only a new question at the top starts a new round. & High \\
+FR-14 & When a student asks for complete code or source code, the system downgrades the answer to steps and pseudocode and does not produce a full runnable program. & High \\
+FR-15 & Every answer includes three clickable follow-up suggestions, all anchored in C programming and computer fundamentals. & Medium \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Streaming Interaction and Answer Presentation}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endhead
+FR-16 & Model answers are presented incrementally. Parsing happens incrementally on the marker protocol during streaming rather than after the full text arrives. & High \\
+FR-17 & Generation can be stopped, and the server aborts the corresponding model request. Failed or stopped rounds can be retried with the same question and code. & High \\
+FR-18 & Answers render in a fixed structure: body text, section headings with error-type badges, supplementary notes, read-only syntax-highlighted code with line numbers and highlighted diagnostic lines, inline keyword chips, small usage examples, pseudocode and follow-up suggestions. & High \\
+FR-19 & Code cards, pseudocode cards and the submitted code support one-click copying. Usage examples can be filled into the editor with one click. & Medium \\
+FR-20 & Code editing uses a lightweight editor loaded on demand, with C syntax highlighting, line numbers and bracket matching. The editor bundle is not loaded on first paint. & Medium \\
+FR-21 & A student can rate a round or a follow-up from 1 to 5 stars and optionally add a one-line comment. & Medium \\
+FR-22 & Duplicate generation events for the same round are rejected while a generation is running. Per-user concurrency and time-window quotas are enforced by the server. & Medium \\
+\bottomrule
+\end{longtable}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-generation-flow.png}
+  \caption{End-to-end streaming generation flow for one round.}
+  \label{fig:generation-flow}
+\end{figure}
+
+\subsubsection{History}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endhead
+FR-23 & After sign-in the system restores the student's history: each entry has its own thread, follow-ups return to their parent window, and rounds are collapsed to one question line by default. & High \\
+FR-24 & Only records with content are restored. Empty shells created by initialisation but never completed are filtered out. & Medium \\
+FR-25 & History is paginated with a time-ordered cursor: the first page holds up to 100 records, and older records can be loaded from the bottom. & Medium \\
+FR-26 & History supports instant local search across questions, answers, code and line notes. & Medium \\
+FR-27 & Each round can be exported as Markdown and deleted. Deleting a round also deletes its standalone follow-up records. & Medium \\
+FR-28 & Historical answers keep the language in which they were generated. Switching the interface language affects only the shell and later generations. & Low \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Teaching Dashboard and Teacher Tools}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endhead
+FR-29 & Administrators and teachers can view dashboard KPIs: total answers, active students, rated answers, pending alerts and high-risk alerts, computed over the caller's data scope. & High \\
+FR-30 & Staff can view the active-user ranking (student rows include the class) and the answer-type distribution (Concept Q\&A, Code Reading, Error Diagnosis and Other). & High \\
+FR-31 & Staff can view the sensitive-question alert list and mark an alert as handled or restore it to pending, with an optional note. Teachers only see and handle alerts from students in their assigned classes; an out-of-scope request returns 403. & High \\
+FR-32 & Staff can export dashboard data as CSV with sections for summary, types, students (including class) and alerts. The former per-type rating summary is no longer shown as a separate card. & Medium \\
+FR-33 & The dashboard shows a \textbf{high- and low-rated answers} card in place of the former rating summary: high-rated answers are main questions rated 4--5 stars and low-rated answers are 1--2 stars, up to 3 shown per group side by side. Each item shows stars, entry type, student (username and class), question and comment. & High \\
+FR-34 & The high/low card supports the same date-range controls as frequent topics (weekly by default, monthly, or custom start and end dates) and a class selector. ``Export all'' downloads the full set for the selected range and class (up to 300 per group) as CSV with columns group, rating, type, question, comment, username, name, class and time. & High \\
+FR-35 & The dashboard shows frequent question topics. The default range is the last 7 days (weekly); monthly (30 days) or a custom start and end date can be selected, a class can be selected, and the topics can be force-refreshed. & High \\
+FR-36 & Frequent question topics show only the topic name, a one-sentence description of the common sticking point, the estimated related-question count and a share bar. Raw student questions and personal data are never shown. & High \\
+FR-37 & An empty range returns an empty list without calling the model. A model failure returns an error and lets the front end retry. & Medium \\
+FR-38 & An administrator sees a ``Teachers \& classes'' card: it lists the classes present among students and every teacher account with an editable class list. Saving a teacher's classes applies immediately. Teachers do not see this card. & High \\
+FR-39 & Dashboard data is always narrowed by role: an administrator sees the whole school by default and can switch to one class; a teacher sees only assigned classes and cannot request any other class. A teacher with no assigned classes sees empty statistics rather than an error. & High \\
+\bottomrule
+\end{longtable}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-topics-pipeline.png}
+  \caption{Frequent question topic distillation pipeline.}
+  \label{fig:topics-pipeline}
+\end{figure}
+
+\subsubsection{Question Classification and Sensitive Topics}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endhead
+FR-40 & Every question is classified into one of three kinds: on-topic, ordinary off-topic, or sensitive. & High \\
+FR-41 & Classification runs asynchronously in the background and never blocks answer generation. On timeout or failure it falls back to keyword rules; uncertain cases are treated as normal questions. & High \\
+FR-42 & Ordinary off-topic questions receive a one-line refusal that redirects to C programming and do not notify the teacher. Sensitive questions receive a supportive answer that states the message will be shared with the teacher, and an alert record is written. & High \\
+FR-43 & Repeating the same sensitive question within 10 minutes produces only one alert for the same student. High-risk keywords for self-harm or violence are recorded as high risk immediately. & Medium \\
+\bottomrule
+\end{longtable}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-moderation-flow.png}
+  \caption{Question classification and alert pipeline.}
+  \label{fig:moderation}
+\end{figure}
+
+\subsubsection{Bilingual Interface and Accessibility}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endhead
+FR-44 & The login page and the main workspace support a Chinese/English switch. The choice is stored in \code{localStorage} and survives reloads and sign-ins. & Medium \\
+FR-45 & The interface language also selects the model output language. The answer marker protocol stays unchanged in both languages. & Medium \\
+FR-46 & Interactive elements are keyboard operable (Enter/Space expands rounds, switches entries and fills suggested follow-ups; star ratings are real buttons) and carry the necessary ARIA attributes. & Medium \\
+FR-47 & The interface remains usable at desktop, tablet and phone widths without horizontal overflow. & Medium \\
+\bottomrule
+\end{longtable}
+
+\subsection{Non-Functional Requirements}
+
+\subsubsection{Usability}
+
+\begin{itemize}
+  \item \textbf{NFR-01:} The interface follows a ``warm classroom'' theme with warm white backgrounds, orange accents, rounded cards and soft shadows, reducing the anxiety associated with coding errors.
+  \item \textbf{NFR-02:} Responsive layouts cover desktop, tablet and phone widths, with breakpoints at 860 px, 720 px, 640 px and 480 px.
+  \item \textbf{NFR-03:} Errors are clear and actionable. Generation failures, timeouts, rate limits, portal mismatches and cancellations each have explicit messages and a retry or recovery path.
+  \item \textbf{NFR-04:} A stop control is available during streaming, and the main button switches to ``Stop generating'' while a round is in progress.
+\end{itemize}
+
+\subsubsection{Performance}
+
+\begin{itemize}
+  \item \textbf{NFR-05:} Model responses stream incrementally. Default timeouts are 20 s for the first token and 45 s for the whole round, both configurable through environment variables.
+  \item \textbf{NFR-06:} On localhost with the real \code{deepseek-chat} model and headless Chrome (including record creation, streaming and rendering), Concept Q\&A reaches its first token in about 0.43--0.76 s and completes in about 2.44--2.46 s; Code Reading completes in about 2.97 s; Error Diagnosis reaches its first token in about 2.11 s and completes in about 3.66 s.
+  \item \textbf{NFR-07:} History queries use the compound index \code{\{ userId: 1, time: -1 \}} and cursor pagination. The API does not return the \code{raw} prompt or raw reply.
+  \item \textbf{NFR-08:} The code editor is loaded on demand. In the production build the main bundle is about 360.85 KiB (gzip 105.82 KiB), styles about 69.71 KiB (gzip 12.93 KiB) and the editor chunk about 429.75 KiB (gzip 140.79 KiB).
+\end{itemize}
+
+\subsubsection{Security}
+
+\begin{itemize}
+  \item \textbf{NFR-09:} Passwords are stored as salted hashes; plaintext passwords are never kept. User data returned by the API excludes password hashes, salts and refresh tokens.
+  \item \textbf{NFR-10:} REST endpoints authenticate with a Bearer JWT; the Socket.IO handshake authenticates with a JWT. Identity is fixed at handshake time and later events never trust a client-supplied user identifier.
+  \item \textbf{NFR-11:} Every response read or write checks ownership. Deleting, following up, rating and viewing history can only touch the caller's own records.
+  \item \textbf{NFR-12:} Role and class checks run on the server: the login portal must match the account role; dashboard endpoints require a staff role and narrow every query to the caller's class scope; teachers cannot read or handle alerts outside their classes.
+  \item \textbf{NFR-13:} Rate limits are enforced: 600 API requests/min/IP, 200 login requests/15 min/IP, 8 failed logins/15 min per IP+username, 30 sign-ups/hour/IP and 300 token refreshes/15 min/IP.
+  \item \textbf{NFR-14:} CORS restricts origins; request bodies are bounded (JSON 512 KB, form 64 KB, socket payload 200 KB).
+  \item \textbf{NFR-15:} Secrets live only in the git-ignored \code{.env}. A pre-commit hook and a CI secret scan prevent \code{.env} files or suspected secrets from entering the repository.
+\end{itemize}
+
+\subsubsection{Reliability and Maintainability}
+
+\begin{itemize}
+  \item \textbf{NFR-16:} A single failed generation affects only that round. Handlers are fully awaited and wrapped in try/catch; errors emit an error event followed by a completion event, and the process does not exit.
+  \item \textbf{NFR-17:} A \code{/healthz} endpoint checks both the process and MongoDB connectivity. The process supports graceful shutdown on SIGINT and SIGTERM.
+  \item \textbf{NFR-18:} Requests and generations emit structured JSON logs (request ID, method, path, status, latency, user, generation latency and token usage).
+  \item \textbf{NFR-19:} Both packages use TypeScript. Key pure functions (parsers, rate limiting, ownership, cleaning, account and class-scope rules, export, dashboard helpers) have unit tests. CI runs type checks, unit tests and the client build.
+\end{itemize}
+
+\subsubsection{Scalability}
+
+\begin{itemize}
+  \item \textbf{NFR-20:} The HTTP layer is stateless (sessions and data live in MongoDB), which supports horizontal scaling. The in-memory rate limiter is single-process; multi-instance deployments must replace it with shared storage or accept per-instance limits.
+  \item \textbf{NFR-21:} Model calls are concentrated in \code{utils/codex-stream.ts} and the prompt modules, making it straightforward to swap models or add entries.
+\end{itemize}
+
+\subsection{User Stories}
+
+\subsubsection{Student}
+
+\begin{itemize}
+  \item As a student, I want to register through the student portal with my class so that my teachers can find my class data.
+  \item As a student, I want to choose the entry closest to my problem (concept, reading code, diagnosing an error) so the answer does not drift off topic.
+  \item As a student, I want the answer to tell me where the problem is and what to think about next, instead of handing me the complete code.
+  \item As a student, I want to continue asking inside the same window without losing context.
+  \item As a student, I want to stop, retry, copy code, rate answers, and search or export my history.
+  \item As a student, I want to sign out from the top-right corner on a shared computer.
+  \item As a student, I want to use the system in Chinese or English and open it on my phone.
+\end{itemize}
+
+\subsubsection{Teacher}
+
+\begin{itemize}
+  \item As a teacher, I want to sign in through the teacher portal and see only the classes I was assigned.
+  \item As a teacher, I want to see overall usage, answer-type distribution and high- and low-rated answers for my classes at a glance, filtered by week, month or a custom range.
+  \item As a teacher, I want to know which knowledge points my students struggle with most this week so I can adjust the next lecture.
+  \item As a teacher, I want to export the full list of high- and low-rated answers as CSV to read the comments behind the ratings.
+  \item As a teacher, I want to see questions touching on psychological distress from my students promptly and mark them as handled.
+  \item As a teacher, I want to export dashboard data as CSV for teaching research.
+\end{itemize}
+
+\subsubsection{Administrator}
+
+\begin{itemize}
+  \item As an administrator, I want to create teacher accounts and assign their classes so that each teacher sees the right students.
+  \item As an administrator, I want to see the whole school or switch to a single class across the dashboard cards.
+  \item As an administrator, I want to promote or demote accounts and use the research annotation pages.
+\end{itemize}
+
+\subsection{System Constraints}
+
+\begin{itemize}
+  \item The front end uses React; the back end uses Node.js and Express; real-time communication uses Socket.IO.
+  \item The primary database is MongoDB.
+  \item The model service is accessed through a server-side proxy; keys must never appear in client code or in the repository.
+  \item Code editing uses CodeMirror 6 loaded on demand; Monaco Editor is not used.
+  \item Redis is not required; rate limiting and the frequent-topic cache are currently in-process memory structures.
+  \item The system targets C programming courses. Non-C topics receive only a short redirect.
+\end{itemize}
+
+\subsection{Acceptance Criteria}
+
+\begin{enumerate}
+  \item All three entries complete generation, stopping, retrying, follow-ups, rating and history restoration in both Chinese and English interfaces.
+  \item Students and teachers register and sign in through their own portals; a student without a class is rejected; signing in through the wrong portal returns 403 with a switch hint; sign-out is available in the top-right corner and returns to the login page.
+  \item An administrator can assign classes to a teacher account; the teacher then sees only data of those classes on \code{/dashboard}, and requests for other classes return 403.
+  \item The dashboard shows KPIs, type distribution, high- and low-rated answers (up to 3 each, filterable by range and class, exportable in full), frequent question topics (range and class selectable), alerts and, for administrators, the teacher class card.
+  \item Unit tests (25 server, 21 client), type checks and the client production build all pass, and the three CI jobs succeed.
+  \item Security behaviour matches NFR-09 to NFR-15: unauthorised access returns 403, invalid types or missing classes return 400, excessive frequency returns 429, and the secret scan passes.
+  \item The interface is usable at 1440 px desktop width and 390 px phone width without horizontal overflow.
+\end{enumerate}

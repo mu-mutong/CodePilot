@@ -1,0 +1,365 @@
+\section{软件需求规格说明书}
+
+\subsection{引言}
+
+\subsubsection{编写目的}
+
+本文档定义 CodePilot 的功能需求与非功能需求。CodePilot 是面向 C 语言程序设计入门课程的 AI 教学助手：学生用自然语言描述自己卡在哪里，系统通过三个固定入口之一给出结构化、简洁的回答与追问建议；每一次交互都会被保存，用于教学分析与后续研究。教师与管理员使用按角色区分数据范围的教学看板，掌握班级层面的使用情况、评分、高频卡点与敏感提问预警。
+
+CodePilot 刻意不做代码生成器：它不直接给出可运行的完整程序，而是指出问题位置、讲解思路、给出短代码片段与方向，让学生自己把作业做完。
+
+\subsubsection{项目范围}
+
+系统由面向学生与教师的 Web 客户端、负责认证与数据管理的 REST 服务、负责流式生成的 Socket.IO 服务、MongoDB 数据存储，以及服务端代理的 DeepSeek 大语言模型 API 组成。账号分为学生（绑定一个班级）与教师（由管理员分配一个或多个班级）。当前版本是一个 TypeScript monorepo，包含 React 单页应用与 Node.js/Express 服务端。
+
+\subsubsection{系统概述}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-architecture.png}
+  \caption{系统总体架构：客户端、服务端、数据存储与外部模型服务。}
+  \label{fig:architecture}
+\end{figure}
+
+图~\ref{fig:architecture} 展示了系统的四层结构。浏览器运行 React 单页应用；服务端将 Express REST 路由与 Socket.IO 流水线结合在一起；MongoDB 保存用户、回答与预警；所有模型调用都经由服务端转发，API 密钥不会进入客户端。
+
+\subsubsection{术语定义}
+
+\begin{longtable}{@{}p{4.2cm}p{11.4cm}@{}}
+\toprule
+\tabhead{术语} & \tabhead{含义} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{术语} & \tabhead{含义} \\
+\midrule
+\endhead
+入口 & 三种固定提问方式之一：概念问答、代码理解或错误诊断。 \\
+轮次 & 一个主问题及其回答。轮次内的追问保留在同一个可折叠窗口中。 \\
+追问 & 附属于当前轮次的后续提问，不会新开窗口。 \\
+回答标记协议 & 模型输出中的固定标记，用于分隔正文、分节、代码、追问建议等字段。 \\
+预警 & 当学生提问涉及心理困扰、校园关系、伦理等话题时，留给教师的记录。 \\
+高频提问知识点 & 模型在选定日期范围与班级范围内，对学生提问清洗去重后提炼出的知识点。 \\
+门户 & 登录 / 注册表单上选择的「学生」或「教师」入口。账号只能通过与自身角色匹配的门户登录。 \\
+教学班级 & 形如「2023 级 1 班」的班级标签。学生属于且仅属于一个班级；教师由管理员分配一个或多个班级，只能看到这些班级的学生。 \\
+数据范围 & 一次看板请求允许读取的班级集合。管理员读取全校或某一个班级；教师只读取已分配给自己的班级。 \\
+\bottomrule
+\end{longtable}
+
+\subsection{总体描述}
+
+\subsubsection{用户角色}
+
+\begin{longtable}{@{}p{3.6cm}p{5.4cm}p{6.6cm}@{}}
+\toprule
+\tabhead{角色} & \tabhead{说明} & \tabhead{主要能力} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{角色} & \tabhead{说明} & \tabhead{主要能力} \\
+\midrule
+\endhead
+学生（\code{student}；旧值 \code{user}） & 课堂学习者；默认角色，也是学生唯一可自助注册的角色。绑定一个班级。 & 通过学生门户登录；三个入口提问；轮次内追问；评分与评价；搜索 / 导出 / 删除历史。 \\
+教师（\code{teacher}） & 任课教师；通过教师门户自助注册（初始无班级），之后由管理员分配班级。 & 限定在已分配班级内的教学看板：KPI、类型分布、高分与低分回答、高频提问知识点、本班预警处理、CSV 导出。 \\
+管理员（\code{admin}） & 课程负责人或系统管理员。不能自助注册，由已有账号提升。 & 教师全部能力（范围覆盖全校）、教师班级分配、角色调整、研究标注页面与原始数据接口。 \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{运行环境}
+
+\begin{itemize}
+  \item \textbf{客户端：}现代浏览器（目标范围 Chrome 120+、Edge 120+、Firefox 120+、Safari 17+），提供桌面端与移动端响应式布局。
+  \item \textbf{服务端：}Node.js 18+（已在 v22.23.4 上测试）、Express 4 与 Socket.IO 4，默认监听 30001 端口。
+  \item \textbf{数据存储：}MongoDB（已在 8.2 上测试），通过 Mongoose 访问。
+  \item \textbf{外部服务：}DeepSeek Chat API（\code{https://api.deepseek.com}，模型 \code{deepseek-chat}），通过 OpenAI Node SDK 以流式方式调用。
+\end{itemize}
+
+\subsubsection{约束与假设}
+
+\begin{itemize}
+  \item 前端使用 React 18、Vite 与 TypeScript；后端使用 Node.js、Express 与 TypeScript。
+  \item MongoDB 为主数据库，不需要 Redis 等外部缓存。
+  \item 模型 API 密钥只存在于服务端的 \code{.env} 文件中，绝不暴露给客户端。
+  \item 回答必须遵守五条教学硬规则：长度控制、内容锚定、降级而非代写、敏感话题分层处理、不纠缠争议问题（见系统设计文档 2.6 节）。
+  \item 学生可使用中文或英文使用系统，界面语言与模型输出语言保持一致。
+  \item 班级名称由学校自行命名（如「2023 级 1 班」），系统以去除首尾空白后的字符串存储与比较，不单独维护班级目录。
+\end{itemize}
+
+\subsection{功能需求}
+
+\subsubsection{用户、角色与认证}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endhead
+FR-01 & 登录 / 注册页提供\textbf{学生} / \textbf{教师}门户切换。注册携带所选 \code{role}（仅允许 \code{student} 或 \code{teacher}），学生还需携带 \code{className}。管理员账号不能自助注册；其他角色返回 400 \code{RoleError}。 & 高 \\
+FR-02 & 用户以用户名、密码和姓名注册（\code{firstName} 必填，\code{lastName} 选填）。用户名为 3--32 个字符，密码为 8--128 个字符。学生必须填写班级（不超过 50 个字符），缺少班级返回 400 \code{ClassError}；教师账号初始班级列表为空。 & 高 \\
+FR-03 & 用户以用户名、密码和门户登录。门户必须与账号角色匹配：教师门户接受 \code{teacher} 与 \code{admin}，学生门户接受 \code{student} 与旧值 \code{user}。不匹配时返回 403 \code{RoleMismatch} 并提示切换门户，且仅在密码校验通过之后才检查。失败尝试受频率限制，错误信息不暴露账号是否存在。 & 高 \\
+FR-04 & 系统签发访问令牌（JWT）与签名 Cookie 中的刷新令牌。每次刷新都会轮换刷新令牌并立即使旧令牌失效。 & 高 \\
+FR-05 & 系统支持四种角色：\code{admin}、\code{teacher}、\code{student} 与旧值 \code{user}。管理员可修改其他账号的角色。 & 中 \\
+FR-06 & 受保护页面与接口校验登录状态。看板 \code{/dashboard} 面向管理员与教师；教师只能读取已分配班级的学生，请求未分配班级返回 403。研究标注页面与原始数据接口仅限管理员。 & 高 \\
+FR-07 & 管理员可在看板的「教师与班级」卡片（或 \code{POST /api/admin/update-user-classes}）为教师账号分配班级。目标必须是教师账号；最多保存 20 个班级并自动去重，修改立即生效。 & 高 \\
+FR-08 & 用户可通过工作区与布局页面右上角的退出登录按钮退出。客户端清理本地会话、断开 Socket 连接并返回登录页；服务端移除当前刷新令牌并清除 Cookie。 & 中 \\
+\bottomrule
+\end{longtable}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.96\linewidth]{fig-auth-flow.png}
+  \caption{认证、门户校验与刷新令牌轮换流程。}
+  \label{fig:auth-flow}
+\end{figure}
+
+\subsubsection{智能助手（三个入口）}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endhead
+FR-09 & 系统只提供三个并列入口：概念问答（有一个知识点没懂）、代码理解（这段代码在做什么）和错误诊断（哪里错了、为什么）。 & 高 \\
+FR-10 & 概念问答接收一个自然语言问题，返回解释、生活化类比与短代码片段，不输出多行可运行程序。 & 高 \\
+FR-11 & 代码理解接收一段 C 代码与一个关于它的问题，返回整体说明、逐段讲解、所问语句背后的原因、逐行注释与小型用法示例。 & 高 \\
+FR-12 & 错误诊断接收 C 代码与症状描述，返回可能的问题位置、错误类型与修复方向，不直接给出改好的完整程序。 & 高 \\
+FR-13 & 三个入口都支持轮次内追问。追问与主问题共用一个可折叠窗口；只有顶部新提问才开启新轮次。 & 高 \\
+FR-14 & 当学生索要完整代码或源码时，系统将回答降级为步骤与伪代码，不产出完整可运行程序。 & 高 \\
+FR-15 & 每个回答都包含三个可点击的追问建议，全部锚定在 C 语言与计算机基础范围内。 & 中 \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{流式交互与回答呈现}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endhead
+FR-16 & 模型回答增量呈现。解析在流式过程中依据标记协议增量进行，而不是等全文到达后再解析。 & 高 \\
+FR-17 & 生成可以停止，服务端同时中止对应的模型请求。失败或已停止的轮次可以用相同的问题与代码重试。 & 高 \\
+FR-18 & 回答以固定结构渲染：正文、带错误类型徽章的分节标题、补充说明、带行号与诊断行高亮的只读语法高亮代码、行内关键词标签、小型用法示例、伪代码与追问建议。 & 高 \\
+FR-19 & 代码卡片、伪代码卡片与提交的代码支持一键复制；用法示例可一键填入编辑器。 & 中 \\
+FR-20 & 代码编辑使用按需加载的轻量编辑器，支持 C 语法高亮、行号与括号匹配；编辑器分包不在首屏加载。 & 中 \\
+FR-21 & 学生可对轮次或追问给出 1--5 星评分，并可附加一行文字评价。 & 中 \\
+FR-22 & 同一轮次在生成进行中会拒绝重复的生成事件。服务端执行按用户的并发与时间窗配额限制。 & 中 \\
+\bottomrule
+\end{longtable}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-generation-flow.png}
+  \caption{单个轮次的端到端流式生成流程。}
+  \label{fig:generation-flow}
+\end{figure}
+
+\subsubsection{历史记录}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endhead
+FR-23 & 登录后系统恢复学生的历史记录：每个入口拥有独立会话线，追问回到其父窗口，轮次默认折叠为一行问题。 & 高 \\
+FR-24 & 只恢复有内容的记录，初始化时创建但从未完成的空壳会被过滤掉。 & 中 \\
+FR-25 & 历史记录按时间游标分页：首页最多 100 条，可从底部加载更早的记录。 & 中 \\
+FR-26 & 历史记录支持在问题、回答、代码与行注释范围内即时本地搜索。 & 中 \\
+FR-27 & 每个轮次可导出为 Markdown 并删除；删除轮次同时删除其独立的追问记录。 & 中 \\
+FR-28 & 历史回答保持生成时的语言。切换界面语言只影响界面外壳与之后的生成。 & 低 \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{教学看板与教师工具}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endhead
+FR-29 & 管理员与教师可查看看板 KPI：累计回答、使用过的学生、已评分回答、待处理预警与高优先级预警，均按调用者的数据范围计算。 & 高 \\
+FR-30 & 教学人员可查看活跃用户排行（学生行包含班级）与回答类型分布（概念问答、代码理解、错误诊断与其他类型）。 & 高 \\
+FR-31 & 教学人员可查看敏感提问预警列表，并将预警标记为已处理或恢复为待处理，可附备注。教师只能查看和处理已分配班级学生的预警，越权请求返回 403。 & 高 \\
+FR-32 & 教学人员可将看板数据导出为 CSV，包含概览、类型、学生（含班级）与预警等分段。原按类型的评分汇总不再作为独立卡片展示。 & 中 \\
+FR-33 & 看板以\textbf{高分与低分回答}卡片取代原评分汇总：高分回答为主问题评分 4--5 星的记录，低分回答为 1--2 星的记录，每组并排最多展示 3 条。每条显示星级、入口类型、学生（用户名与班级）、问题与评价。 & 高 \\
+FR-34 & 高分低分卡片支持与高频提问相同的时间范围控件（默认每周，可选每月或自定义起止日期）以及班级下拉。点击「导出全部」按所选范围与班级下载完整结果（每组最多 300 条）为 CSV，列为分组、评分、类型、问题、评价、用户名、姓名、班级与时间。 & 高 \\
+FR-35 & 看板展示高频提问知识点。默认范围为最近 7 天（每周），可切换每月（30 天）或自定义起止日期，可选择班级，并可强制重新提炼。 & 高 \\
+FR-36 & 高频提问知识点只展示知识点名称、一句话描述常见卡点、预估关联提问数与占比条，不展示学生原始提问与个人信息。 & 高 \\
+FR-37 & 空范围直接返回空列表而不调用模型；模型失败时返回错误并允许前端重试。 & 中 \\
+FR-38 & 管理员可看到「教师与班级」卡片：列出学生中出现的全部班级，以及每个教师账号及其可编辑的班级列表；保存教师班级立即生效。教师看不到该卡片。 & 高 \\
+FR-39 & 看板数据始终按角色收窄：管理员默认查看全校，可切换到某一个班级；教师只能查看已分配班级，不能请求其他班级。未分配班级的教师看到空统计而不是报错。 & 高 \\
+\bottomrule
+\end{longtable}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-topics-pipeline.png}
+  \caption{高频提问知识点提炼流水线。}
+  \label{fig:topics-pipeline}
+\end{figure}
+
+\subsubsection{问题分类与敏感话题}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endhead
+FR-40 & 每个提问都被分为三类之一：与课程相关、普通跑题、敏感。 & 高 \\
+FR-41 & 分类在后台异步执行，不阻塞回答生成；超时或失败时回退到关键词规则，不确定的情况按普通提问处理。 & 高 \\
+FR-42 & 普通跑题获得一行拒答并引导回 C 语言学习，不通知教师；敏感提问获得支持性回答并说明消息会同步给教师，同时写入一条预警记录。 & 高 \\
+FR-43 & 同一学生在 10 分钟内重复提出相同的敏感问题只产生一条预警。涉及自伤或暴力的高风险关键词立即记为高风险。 & 中 \\
+\bottomrule
+\end{longtable}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-moderation-flow.png}
+  \caption{问题分类与预警处理流水线。}
+  \label{fig:moderation}
+\end{figure}
+
+\subsubsection{双语界面与无障碍}
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{编号} & \tabhead{需求描述} & \tabhead{优先级} \\
+\midrule
+\endhead
+FR-44 & 登录页与主工作区支持中英文切换，选择保存在 \code{localStorage} 中，刷新与重新登录后保持。 & 中 \\
+FR-45 & 界面语言同时决定模型输出语言，回答标记协议在中英文下保持一致。 & 中 \\
+FR-46 & 交互元素可键盘操作（Enter / Space 展开轮次、切换入口、填入追问建议；星级评分为真实按钮），并带有必要的 ARIA 属性。 & 中 \\
+FR-47 & 界面在桌面、平板与手机宽度下均可正常使用，不出现横向溢出。 & 中 \\
+\bottomrule
+\end{longtable}
+
+\subsection{非功能需求}
+
+\subsubsection{易用性}
+
+\begin{itemize}
+  \item \textbf{NFR-01：}界面采用「温暖课堂」主题：暖白背景、橙色强调、圆角卡片与柔和阴影，降低学生对代码报错的焦虑。
+  \item \textbf{NFR-02：}响应式布局覆盖桌面、平板与手机宽度，断点为 860 px、720 px、640 px 与 480 px。
+  \item \textbf{NFR-03：}错误提示清晰可操作：生成失败、超时、频率限制、门户不匹配与主动取消均有明确文案和重试或恢复路径。
+  \item \textbf{NFR-04：}流式生成期间提供停止控件，主按钮在轮次进行中切换为「停止生成」。
+\end{itemize}
+
+\subsubsection{性能}
+
+\begin{itemize}
+  \item \textbf{NFR-05：}模型回答流式增量返回。默认首字超时 20 秒、整轮超时 45 秒，均可通过环境变量配置。
+  \item \textbf{NFR-06：}在本机 localhost 使用真实 \code{deepseek-chat} 模型与无头 Chrome 测试（含记录创建、流式生成与渲染）：概念问答首字约 0.43--0.76 秒、完成约 2.44--2.46 秒；代码理解完成约 2.97 秒；错误诊断首字约 2.11 秒、完成约 3.66 秒。
+  \item \textbf{NFR-07：}历史查询使用复合索引 \code{\{ userId: 1, time: -1 \}} 与游标分页；接口不返回 \code{raw} 提示词或原始回复。
+  \item \textbf{NFR-08：}代码编辑器按需加载。生产构建中主包约 360.85 KiB（gzip 105.82 KiB），样式约 69.71 KiB（gzip 12.93 KiB），编辑器分包约 429.75 KiB（gzip 140.79 KiB）。
+\end{itemize}
+
+\subsubsection{安全性}
+
+\begin{itemize}
+  \item \textbf{NFR-09：}密码以加盐哈希存储，绝不保留明文；接口返回的用户数据不包含密码哈希、盐与刷新令牌。
+  \item \textbf{NFR-10：}REST 接口使用 Bearer JWT 认证；Socket.IO 握手使用 JWT 认证，身份在握手时确定，后续事件不信任客户端传入的用户标识。
+  \item \textbf{NFR-11：}所有回答读写都校验归属：删除、追问、评分与查看历史只能操作调用者自己的记录。
+  \item \textbf{NFR-12：}角色与班级校验在服务端执行：登录门户必须匹配账号角色；看板接口要求教学人员角色，并把每个查询收窄到调用者的班级范围；教师不能读取或处理本班之外的预警。
+  \item \textbf{NFR-13：}频率限制：API 每 IP 每分钟 600 次、登录每 IP 每 15 分钟 200 次、每 IP+用户名 15 分钟内 8 次失败、注册每 IP 每小时 30 次、令牌刷新每 IP 每 15 分钟 300 次。
+  \item \textbf{NFR-14：}CORS 限制来源；请求体有大小上限（JSON 512 KB、表单 64 KB、Socket 负载 200 KB）。
+  \item \textbf{NFR-15：}密钥只存在于被 Git 忽略的 \code{.env} 中；预提交钩子与 CI 密钥扫描阻止 \code{.env} 文件或疑似密钥进入仓库。
+\end{itemize}
+
+\subsubsection{可靠性与可维护性}
+
+\begin{itemize}
+  \item \textbf{NFR-16：}单次生成失败只影响该轮次；处理函数完整 await 并包裹 try/catch，错误先发出 error 事件再发出完成事件，进程不退出。
+  \item \textbf{NFR-17：}\code{/healthz} 同时检查进程与 MongoDB 连通性；进程支持 SIGINT 与 SIGTERM 优雅关闭。
+  \item \textbf{NFR-18：}请求与生成输出结构化 JSON 日志（请求 ID、方法、路径、状态、耗时、用户、生成耗时与 token 用量）。
+  \item \textbf{NFR-19：}前后端均使用 TypeScript；关键纯函数（解析器、频率限制、归属校验、清洗、账号与班级范围规则、导出、看板工具函数）配有单元测试；CI 运行类型检查、单元测试与客户端构建。
+\end{itemize}
+
+\subsubsection{可扩展性}
+
+\begin{itemize}
+  \item \textbf{NFR-20：}HTTP 层无状态（会话与数据都在 MongoDB），支持水平扩展；内存频率限制器为单进程实现，多实例部署需替换为共享存储或接受单实例限额。
+  \item \textbf{NFR-21：}模型调用集中在 \code{utils/codex-stream.ts} 与提示词模块中，替换模型或新增入口都较为直接。
+\end{itemize}
+
+\subsection{用户故事}
+
+\subsubsection{学生}
+
+\begin{itemize}
+  \item 作为学生，我希望通过学生门户并填写班级完成注册，让老师能找到我所在班级的数据。
+  \item 作为学生，我希望选择最贴近问题的入口（概念、读代码、诊断错误），让回答不跑偏。
+  \item 作为学生，我希望回答告诉我问题在哪、接下来该想什么，而不是直接给出完整代码。
+  \item 作为学生，我希望在同一个窗口里继续提问而不丢失上下文。
+  \item 作为学生，我希望可以停止、重试、复制代码、给回答评分，并搜索或导出历史记录。
+  \item 作为学生，我希望在公用电脑上能从右上角退出登录。
+  \item 作为学生，我希望用中文或英文使用系统，并能在手机上打开。
+\end{itemize}
+
+\subsubsection{教师}
+
+\begin{itemize}
+  \item 作为教师，我希望通过教师门户登录，并且只看到分配给我的班级。
+  \item 作为教师，我希望一眼看到我班级的总体使用情况、回答类型分布与高分低分回答，并能按每周、每月或自定义范围筛选。
+  \item 作为教师，我希望知道本周学生最容易卡住的知识点，以便调整下一节课。
+  \item 作为教师，我希望把高分与低分回答的完整列表导出为 CSV，查看评分背后的文字评价。
+  \item 作为教师，我希望及时看到学生涉及心理困扰的提问，并标记为已处理。
+  \item 作为教师，我希望导出看板数据为 CSV 用于教学研究。
+\end{itemize}
+
+\subsubsection{管理员}
+
+\begin{itemize}
+  \item 作为管理员，我希望创建教师账号并为其分配班级，让每位教师看到正确的学生。
+  \item 作为管理员，我希望在看板各卡片中查看全校或切换到某一个班级。
+  \item 作为管理员，我希望提升或降级账号，并使用研究标注页面。
+\end{itemize}
+
+\subsection{系统约束}
+
+\begin{itemize}
+  \item 前端使用 React；后端使用 Node.js 与 Express；实时通信使用 Socket.IO。
+  \item 主数据库为 MongoDB。
+  \item 模型服务通过服务端代理访问，密钥绝不能出现在客户端代码或仓库中。
+  \item 代码编辑使用按需加载的 CodeMirror 6，不使用 Monaco Editor。
+  \item 不需要 Redis；频率限制与高频提问缓存在当前版本为进程内内存结构。
+  \item 系统面向 C 语言课程；非 C 话题只做简短引导。
+\end{itemize}
+
+\subsection{验收标准}
+
+\begin{enumerate}
+  \item 三个入口在中英文界面下都能完成生成、停止、重试、追问、评分与历史恢复。
+  \item 学生与教师通过各自门户注册和登录；学生缺少班级被拒绝；用错误门户登录返回 403 并提示切换；右上角可退出登录并返回登录页。
+  \item 管理员可为教师账号分配班级；该教师在 \code{/dashboard} 只看到这些班级的数据，请求其他班级返回 403。
+  \item 看板展示 KPI、类型分布、高分与低分回答（每组最多 3 条，可按范围与班级筛选，可导出全部）、高频提问知识点（可选范围与班级）、预警，以及面向管理员的教师班级卡片。
+  \item 单元测试（服务端 25 项、客户端 21 项）、类型检查与客户端生产构建全部通过，三个 CI 任务成功。
+  \item 安全行为符合 NFR-09 至 NFR-15：未授权访问返回 403，非法类型或缺少班级返回 400，频率超限返回 429，密钥扫描通过。
+  \item 界面在 1440 px 桌面宽度与 390 px 手机宽度下可用，无横向溢出。
+\end{enumerate}

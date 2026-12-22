@@ -1,0 +1,321 @@
+\section{UI/UX Design Report}
+
+\subsection{Design Philosophy}
+
+\subsubsection{Core Design Philosophy}
+
+The CodePilot interface is built around a \emph{warm classroom} aesthetic:
+
+\begin{itemize}
+  \item \textbf{Design goal.} Reduce the anxiety associated with coding errors so that students are willing to ask questions and to admit that they did not understand something.
+  \item \textbf{Design approach.} Soft, warm background tones, rounded and friendly shapes, encouraging micro-interactions and a restrained information density.
+  \item \textbf{Constrained teaching assistant.} The interface offers only three fixed entry points, and answers consist mainly of hints, reasoning and fragments rather than complete code; the interaction itself communicates the teaching intent.
+  \item \textbf{Typography system.} Headings and interface text use \code{Poppins} (modern and clean), code uses \code{Roboto Mono} (monospaced and legible), with fallbacks to system Chinese and monospace fonts.
+\end{itemize}
+
+\subsubsection{Design Principles}
+
+\begin{longtable}{@{}p{2.6cm}p{12.6cm}@{}}
+\toprule
+\tabhead{Principle} & \tabhead{How it is realised} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Principle} & \tabhead{How it is realised} \\
+\midrule
+\endhead
+Usability & The three entries have clear semantics; every answer round follows a fixed structure; error messages are actionable; generation can be stopped and retried. \\
+Aesthetics & Warm-white background with an orange primary accent, layered cards and light motion (fade-in, hover lift). \\
+Consistency & Buttons, cards, badges, star ratings and toasts follow one specification; Chinese and English share the same components. \\
+Accessibility & Semantic buttons, \code{role} / \code{aria-*} attributes, keyboard operation and reasonable contrast. \\
+Responsiveness & Breakpoints at 860\,px, 720\,px, 640\,px and 480\,px cover desktop, tablet and phone. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Visual System}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-design-system.png}
+  \caption{Design system: colour tokens, typography and components.}
+  \label{fig:design-system}
+\end{figure}
+
+\subsubsection{Colour System}
+
+\begin{longtable}{@{}p{3.1cm}p{1.9cm}p{4.3cm}p{5.4cm}@{}}
+\toprule
+\tabhead{Token} & \tabhead{Hex} & \tabhead{Usage} & \tabhead{Rationale} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Token} & \tabhead{Hex} & \tabhead{Usage} & \tabhead{Rationale} \\
+\midrule
+\endhead
+\code{--bg-primary} & \code{\#FAF8F5} & Page background & Warm white that avoids the glare of pure white. \\
+\code{--bg-secondary} & \code{\#F2EFE5} & Cards / secondary surfaces & Forms a soft layer against the page background. \\
+\code{--bg-tertiary} & \code{\#E6E2D3} & Borders, input backgrounds & Low-contrast boundaries. \\
+\code{--accent-primary} & \code{\#FF8C42} & Primary actions (ask, export) & Energetic orange that encourages action. \\
+\code{--accent-secondary} & \code{\#FFD166} & Secondary highlights, gradient ends & Sunny yellow, friendly and warm. \\
+\code{--accent-hover} & \code{\#E57A33} & Primary button hover & Darkened accent. \\
+\code{--success} & \code{\#06D6A0} & Success and positive states & Modern mint green. \\
+\code{--error} & \code{\#FF7675} & Errors, destructive actions & Soft red that avoids an alarmist feel. \\
+\code{--warning} & \code{\#FAB1A0} & Reminders and alerts & Muted orange-pink. \\
+\code{--text-primary} & \code{\#2D3436} & Body text & Deep charcoal. \\
+\code{--text-secondary} & \code{\#636E72} & Supporting text & Slate grey. \\
+\code{--text-inverse} & \code{\#FFFFFF} & Inverted text & Text on dark or coloured backgrounds. \\
+\bottomrule
+\end{longtable}
+
+The entries also use auxiliary colours to distinguish semantics: orange for Concept Q\&A, blue for Code Reading and red for Error Diagnosis, applied to icons, labels and the highlight of the left-hand entry list.
+
+\subsubsection{Typography}
+
+\begin{itemize}
+  \item Headings and body text: \code{Poppins}, weights 300--700; body line height about 1.6.
+  \item Code and inline code: \code{Roboto Mono}, used for code blocks, line numbers and inline keyword pills.
+  \item Answer bodies are chunked by content: body text, section headings, hint cards, code cards, follow-up suggestions and the rating area appear in order, avoiding long stacked paragraphs.
+\end{itemize}
+
+\subsubsection{Component Specification}
+
+\begin{longtable}{@{}p{3.4cm}p{11.8cm}@{}}
+\toprule
+\tabhead{Component} & \tabhead{Specification} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Component} & \tabhead{Specification} \\
+\midrule
+\endhead
+Primary button \code{.btn-primary} & Orange gradient background, rounded corners, white text; switches to a grey ``Stop generating'' button while generating. \\
+Secondary button \code{.btn-secondary} & White background with a thin border; used for low-priority actions such as sign-out and collapse. \\
+Text button \code{.btn-text} & No background, accent-coloured text; used to switch between sign-in and sign-up. \\
+Card \code{.surface-card} & White-to-warm-white linear gradient, 1\,px warm border, 16--24\,px radius, light shadow; lifts slightly on hover. \\
+Badges & Error-type badges (pale red background), entry labels (orange / blue / red) and status labels. \\
+Star rating & Five independent \code{<button>} elements supporting keyboard focus and screen readers; an optional single-line comment field sits below. \\
+Toast & \code{role="status"} and \code{aria-live="polite"}; used for copy success, rating saved, export and deletion feedback. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Information Architecture and Page Layout}
+
+\subsubsection{Pages and Routes}
+
+\begin{longtable}{@{}p{5.4cm}p{5.2cm}p{3.6cm}@{}}
+\toprule
+\tabhead{Route} & \tabhead{Page} & \tabhead{Access} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Route} & \tabhead{Page} & \tabhead{Access} \\
+\midrule
+\endhead
+\code{/login} & Sign-in / sign-up with a student / teacher portal switch and language switch & Public \\
+\code{/} & Three-entry workspace (main interface) & Signed-in users \\
+\code{/dashboard} & Teaching dashboard, scoped by role (administrator: whole school or one class; teacher: assigned classes) & Administrators and teachers \\
+\code{/analyze}, \code{/summary}, \code{/response/:id} & Research annotation and viewing pages & Administrators \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Sign-in / Sign-up Page}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-ui-login.png}
+  \caption{Sign-in page (English interface).}
+  \label{fig:ui-login}
+\end{figure}
+
+\begin{itemize}
+  \item Split layout: the left side holds the sign-in / sign-up form and language switch; the right side presents the product positioning, three feature statements and decorative floating circles.
+  \item Glass-style card over a warm gradient background; the input border highlights on focus; error messages appear inside the form.
+  \item At the top of the form a two-option portal switch (\textbf{Student} / \textbf{Teacher}) sets the role used for sign-in and sign-up. The chosen option is marked with \code{aria-pressed} and also changes the username label, the placeholder and the hint text.
+  \item Sign-in and sign-up share one form, switched by a text button at the bottom. When signing up as a student, a required \textbf{Class} field appears (for example ``2023 class 1''); when signing up as a teacher, a short note explains that an administrator assigns classes after registration.
+  \item Portal mismatches are reported in place: the message tells the user to switch to the other portal rather than only saying that sign-in failed.
+\end{itemize}
+
+\subsubsection{Main Workspace}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-ui-wireframe.png}
+  \caption{Wireframe of the main workspace.}
+  \label{fig:ui-wireframe}
+\end{figure}
+
+The main interface uses a \emph{top navigation + left panel + main panel} structure:
+
+\begin{itemize}
+  \item \textbf{Top navigation.} Brand logo, language switch, dashboard link (visible to administrators and teachers), user avatar and a bordered \textbf{Sign out} button. Signing out clears the local session, disconnects the socket and returns to the login page.
+  \item \textbf{Left panel.} Three entry cards (Concept Q\&A, Code Reading, Error Diagnosis) with a short explanatory paragraph; below them a ``Recent'' list whose items jump to the corresponding round.
+  \item \textbf{Main panel.}
+  \begin{itemize}
+    \item At the top, the title, sample question and input area of the current entry; Concept Q\&A uses a text input, while Code Reading and Error Diagnosis use a CodeMirror editor plus a follow-up input.
+    \item Below, the conversation stream of the current entry: a toolbar (search box, collapse all, ask again), the round list and a ``Load earlier records'' button.
+    \item A collapsed round shows a single row: round number, question summary, follow-up count, export Markdown, delete and expand / collapse; expanded, it shows the question bubble, the full answer card, the follow-up list and the follow-up input.
+  \end{itemize}
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-ui-workspace.png}
+  \caption{Main workspace: Concept Q\&A and an answer card.}
+  \label{fig:ui-workspace}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-ui-code-reading.png}
+  \caption{Main workspace: Code Reading with line-by-line explanation.}
+  \label{fig:ui-code-reading}
+\end{figure}
+
+\subsubsection{Answer Card Structure}
+
+Answers are rendered in a fixed order to reduce reading effort:
+
+\begin{enumerate}
+  \item \textbf{Status bar.} On completion a green badge such as ``Answer $\cdot$ concept'' is shown; while generating a loading state appears; on failure an error message and a retry button are shown.
+  \item \textbf{Body / overall explanation.} Rendered in paragraphs, with keywords shown as inline code pills.
+  \item \textbf{Sections.} Carry an error-type badge (Error Diagnosis) or a small heading (Code Reading).
+  \item \textbf{Code card.} Read-only syntax highlighting, line numbers and a copy button; diagnosed lines have a pale red background.
+  \item \textbf{Usage example / pseudocode.} Appears when needed, with a copy button and a ``Fill into editor'' button.
+  \item \textbf{Additional note.} Called ``For example'' in Concept Q\&A, ``By the way'' in Code Reading and ``One level deeper'' in Error Diagnosis.
+  \item \textbf{Follow-up suggestions.} Three clickable questions that fill the input box when clicked.
+  \item \textbf{Rating area.} Five star buttons and an optional text comment; the saved state is shown once rated.
+  \item \textbf{In-card follow-up input.} Submitted as a follow-up of the same round rather than opening a new window.
+\end{enumerate}
+
+\subsection{Interaction Design}
+
+\subsubsection{Generation Process}
+
+\begin{itemize}
+  \item The current round appears immediately after submission in the generating state; answer text appears progressively.
+  \item The primary button at the bottom becomes ``Stop generating'' during generation; clicking it aborts the model request on the server, marks the round as cancelled and shows a ``Try again'' button.
+  \item Failure, timeout, rate limiting and concurrency conflicts each have a corresponding Chinese / English message and allow retry.
+  \item Repeated submission during generation is ignored or rejected so that the same round does not run twice.
+\end{itemize}
+
+\subsubsection{Follow-ups and Round Management}
+
+\begin{itemize}
+  \item The main question and in-card follow-ups are kept in the same round window; follow-ups are stored in separate records (an Error Diagnosis follow-up becomes a new diagnosis record with a \code{parentId}), and the front end groups them under the parent round.
+  \item Rounds are collapsed by default; they can be expanded or collapsed individually, or all at once with ``Collapse all''.
+  \item ``Ask again'' only clears the current input and prepares a new question; it does not delete historical rounds.
+\end{itemize}
+
+\subsubsection{History Interaction}
+
+\begin{itemize}
+  \item History is restored on sign-in; each entry has its own column.
+  \item The search box filters loaded rounds instantly, matching questions, answers, code, line explanations and follow-up suggestions.
+  \item Each round can be exported as a Markdown file; deletion asks for confirmation and then calls \code{DELETE /api/responses/:id} and removes the follow-ups of that round as well.
+  \item ``Load earlier records'' at the bottom loads the previous page by cursor, preserving scroll position and order.
+\end{itemize}
+
+\subsubsection{Micro-interactions and Feedback}
+
+\begin{itemize}
+  \item Cards lift slightly and deepen their shadow on hover; buttons change colour on hover and scale slightly on press.
+  \item Copy success, rating saved, export completed, deletion completed and deletion failed are reported through toasts.
+  \item The code editor is loaded on demand the first time Code Reading or Error Diagnosis is opened; a placeholder is shown while loading, so the first screen is not blocked.
+\end{itemize}
+
+\subsection{Responsive Design}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-responsive.png}
+  \caption{Responsive layout at the main breakpoints.}
+  \label{fig:responsive}
+\end{figure}
+
+\begin{longtable}{@{}p{2.1cm}p{3.1cm}p{10.0cm}@{}}
+\toprule
+\tabhead{Breakpoint} & \tabhead{Target device} & \tabhead{Layout adjustment} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Breakpoint} & \tabhead{Target device} & \tabhead{Layout adjustment} \\
+\midrule
+\endhead
+$>$ 860\,px & Desktop & Fixed-width left panel plus main panel; two-column dashboard cards. \\
+$\leq$ 860\,px & Tablet / small screen & Workspace and dashboard stack into one column; sidebar entries are arranged horizontally. \\
+$\leq$ 720\,px & Small tablet / large phone & The split sign-in page collapses; the right-hand showcase becomes a compact top area. \\
+$\leq$ 640\,px & Phone & Dashboard KPIs in two columns, the two highlight columns stack into one, tighter card spacing, alert items stacked vertically. \\
+$\leq$ 480\,px & Narrow phone & Navigation and buttons are compressed further; the input area and round tools wrap. \\
+\bottomrule
+\end{longtable}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.52\linewidth]{fig-ui-mobile.png}
+  \caption{Teaching dashboard at phone width.}
+  \label{fig:ui-mobile}
+\end{figure}
+
+At 390\,px width there is no horizontal overflow in measured tests, and round headers, ratings and dashboard cards remain operable.
+
+\subsection{Accessibility Design}
+
+\begin{itemize}
+  \item \textbf{Semantics and roles.} Clickable elements such as entry cards, history items, round headers and follow-up suggestions use \code{role="button"} and \code{tabIndex=0} and respond to Enter / Space; round headers carry \code{aria-expanded}.
+  \item \textbf{Forms and controls.} Inputs carry \code{aria-label}; the language switch and the portal switch are button groups with \code{aria-pressed}; star ratings use real buttons rather than unfocusable icons.
+  \item \textbf{Status announcements.} Toasts use \code{role="status"} and \code{aria-live="polite"} so that screen readers can perceive operation results.
+  \item \textbf{Contrast.} Body text uses deep charcoal \code{\#2D3436} on warm white, primary buttons use white text on an orange gradient, and secondary information uses \code{\#636E72}.
+  \item \textbf{Keyboard operation.} Entry switching, round expansion, suggested follow-ups, rating, history search and pagination can all be performed by keyboard; inputs support \code{Ctrl/Cmd + Enter} to submit.
+  \item \textbf{Visible focus.} Buttons and interactive elements keep a clear focus outline.
+\end{itemize}
+
+\subsection{Bilingual Interface Design}
+
+\begin{itemize}
+  \item The sign-in page and signed-in pages share \code{LangSwitch}; the language state is stored in \code{localStorage} under \code{codepilot-lang}, and on first visit it is inferred from the browser language.
+  \item Switching the language changes both interface copy and model output language: the front end carries \code{lang} in the \code{codex} event, and the server selects Chinese or English prompt rules, examples and suggested follow-ups.
+  \item The answer marker protocol is identical in all languages and shared by the parser and the renderer; historical answers keep the language in which they were generated.
+  \item Teacher-side alert categories are written in Chinese for ease of reading, while the student's original words are stored verbatim.
+\end{itemize}
+
+\subsection{Teaching Dashboard Design}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig-ui-dashboard.png}
+  \caption{Teaching dashboard (English interface).}
+  \label{fig:ui-dashboard}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Header.} Title, subtitle, refresh button and the primary ``Export CSV'' button.
+  \item \textbf{KPI row.} Total answers, active students, rated answers and pending alerts (including the high-risk count), all computed over the caller's class scope.
+  \item \textbf{First card row.} Active-user ranking (a bar chart sorted by answer count) and answer-type distribution (Concept Q\&A / Code Reading / Error Diagnosis / Other, with the original type labels listed).
+  \item \textbf{Second card row.} Two cards of equal width and height: on the left the \textbf{high- and low-rated answers} card, on the right the \textbf{frequent question topics} card. Both cards use the same controls: weekly / monthly shortcuts, start and end dates, a class selector (``All classes'' or one class) and an apply button.
+  \begin{itemize}
+    \item High-rated answers (4--5 stars) and low-rated answers (1--2 stars) are shown in two columns, at most three items each. Each item shows the stars, the entry type badge, the student as ``username $\cdot$ class'', the question and the rating comment. The footer shows how many of the total are displayed and offers ``Export all'', which downloads the complete list for the current range and class as CSV.
+    \item The topics card adds a ``Re-distil'' button; its topics, share bars and the ``Distilled from N student questions'' footer behave as before.
+  \end{itemize}
+  \item \textbf{Third card row.} Sensitive-question alert list showing the student, time, category, risk level, original words, reason and a ``Mark as handled'' button.
+  \item \textbf{Administrator-only card.} A ``Teachers \& classes'' card lists the classes present among students as a catalogue and every teacher account with an editable class input and a save button; a toast confirms that changes took effect. Teachers do not see this card.
+  \item Dashboard data is loaded in parallel from several staff endpoints; a single failing endpoint shows an error state with retry; frequent topics and highlights load independently so that a model call does not slow down the other cards.
+\end{itemize}
+
+\subsection{Design Deliverables and Known Limitations}
+
+\textbf{Deliverables}
+
+\begin{itemize}
+  \item Design tokens and component styles: \code{packages/client/src/styles/codepilot.css}, \code{admin.css} and the base style files.
+  \item Components: three-entry workspace, answer card, history records, teaching dashboard, language switch, loader, toast and others.
+  \item Icons: inline SVG, with no additional icon-library dependency.
+  \item Fonts: \code{Poppins} and \code{Roboto Mono} from Google Fonts, with system fallback fonts configured.
+\end{itemize}
+
+\textbf{Known limitations}
+
+\begin{itemize}
+  \item No \code{prefers-reduced-motion} fallback has been implemented; the animations are light transitions and do not affect functionality.
+  \item The administrator research annotation pages (\code{/analyze}, \code{/summary}, \code{/response/:id}) keep their earlier styling and were not unified in this round.
+  \item The class selector lists the classes that currently have students (administrators) or the classes assigned to the teacher; renaming a class is done by re-assigning the teacher rather than by editing a class entity.
+\end{itemize}
