@@ -26,8 +26,17 @@ All three entries support **in-card follow-ups**: a follow-up is grouped with it
 - Code cards, pseudocode cards and the "code asked about" card have a one-click **Copy** button; the quick sample in Code Reading / Error Diagnosis can be sent straight to the editor
 - The code editor is a lazy-loaded, lightweight **CodeMirror 6** (C highlighting, line numbers, bracket matching); it is not part of the initial bundle
 - History supports **keyword search** (questions, answers, code and line notes), **loading older records** (cursor pagination), per-round **Markdown export** and per-round **delete** (together with its follow-ups)
-- Admins get a **teaching dashboard** (`/dashboard`): active users, answer-type distribution, rating summary, **frequent question topics** (defaults to the last 7 days; switch to monthly or pick custom start/end dates — AI cleans student questions and distils a few knowledge points, usually around 3 and floating with the data, never showing raw questions), sensitive-question alerts handling and CSV export
+- Admins and teachers get a **teaching dashboard** (`/dashboard`): active users, answer-type distribution, **high- and low-rated answers** (up to 3 each for 4–5 stars and 1–2 stars, filterable by date range and class, with a one-click export of everything), **frequent question topics** (defaults to the last 7 days; switch to monthly or pick custom start/end dates, and filter by class — AI cleans student questions and distils a few knowledge points, usually around 3 and floating with the data, never showing raw questions), sensitive-question alerts handling and CSV export; admins also get a "Teachers & classes" card at the bottom to assign classes to teacher accounts
+- **Sign out** sits in the top-right corner: it clears the local session, disconnects the socket and returns to the login page, and the server revokes that device's refresh token
 - Keyboard accessible (Enter / Space toggles rounds, entries and suggested follow-ups; star ratings are buttons) and responsive on mobile
+
+### Accounts and roles (student / teacher / admin)
+
+- The login / sign-up page has a **Student** / **Teacher** switch at the top; signing in through the wrong portal is rejected with a hint to switch (`RoleMismatch`), and the check runs only after the password is verified so role information never leaks to someone guessing passwords
+- Students must give a **class** when signing up (for example `2023 class 1`, required, up to 50 characters); teachers give none and start with no classes — an admin assigns them in the dashboard's "Teachers & classes" card (several classes allowed, separated by commas / semicolons / newlines, up to 20)
+- Dashboard data is narrowed by role: admins see the whole school by default and can switch to one class; teachers only see students in the classes assigned to them (active users, answer types, high/low-rated answers, frequent topics, sensitive alerts), and requesting a class they were not assigned returns 403
+- Admin accounts cannot self-register (sign-up only accepts `student` / `teacher`): register a student or teacher account, then set its `role` to `admin` in the database (or promote it with `POST /api/admin/update-user-role` from an existing admin)
+- The legacy `user` role keeps working: it counts as the student portal at login and as a student in dashboard statistics
 
 ### Interface language (Chinese / English)
 
@@ -108,7 +117,7 @@ Two notes:
 | Back end | Express + Socket.IO + TypeScript |
 | Database | MongoDB (Mongoose) |
 | Model | OpenAI Node SDK with `baseURL` pointed at DeepSeek, model `deepseek-chat` |
-| Dashboard | Admin `/dashboard`: active users, answer types, rating summary, frequent question topics (DeepSeek-distilled, 10-minute cache), alert handling, CSV export |
+| Dashboard | Admin / teacher `/dashboard`: active users, answer types, high- and low-rated answers (filterable, exportable), frequent question topics (DeepSeek-distilled, 10-minute cache), alert handling, CSV export, teacher class assignment |
 | Code formatting | clang-format (degrades gracefully when missing) |
 | Code editor | CodeMirror 6 (lazy-loaded, C highlighting / line numbers) |
 | Tests | Node's built-in `node:test` + ts-node (no extra test framework) |
@@ -120,13 +129,14 @@ CodePilot/
 ├── packages/
 │   ├── client/
 │   │   └── src/
-│   │       ├── components/codepilot-assistant.tsx   # the three-entry main view
-│   │       ├── components/admin-dashboard.tsx       # teaching dashboard incl. frequent question topics
+│   │       ├── components/codepilot-assistant.tsx   # the three-entry main view (nav incl. dashboard + sign out)
+│   │       ├── components/navigation.tsx            # layout nav (dashboard link, sign out)
+│   │       ├── components/admin-dashboard.tsx       # teaching dashboard (highlights, topics, teachers)
 │   │       ├── components/dashboard-utils.ts        # dashboard pure helpers, CSV and date-range utils
 │   │       ├── components/lang-switch.tsx           # Chinese / English switch
 │   │       ├── i18n/{dictionary.ts,index.tsx}       # bilingual dictionary + language context
-│   │       ├── routes/login-page.tsx                # login / sign-up
-│   │       ├── routes/dashboard-page.tsx            # /dashboard page (admins only)
+│   │       ├── routes/login-page.tsx                # login / sign-up (student / teacher portals)
+│   │       ├── routes/dashboard-page.tsx            # /dashboard page (admins and teachers)
 │   │       ├── styles/codepilot.css                 # interface styles
 │   │       └── api/api.ts                           # REST + socket wrappers
 │   └── server/
@@ -135,6 +145,8 @@ CodePilot/
 │       ├── sockets/question-guard.ts                # question classification + alert records
 │       ├── services/frequent-topics.ts              # frequent-topic cleaning, DeepSeek distillation, cache
 │       ├── utils/frequent-topics.ts                 # date range, question cleaning, result parsing (pure)
+│       ├── utils/accounts.ts                        # role, class fields and login portal checks (pure)
+│       ├── utils/class-scope.ts                     # dashboard class-scope resolution and cache key (pure)
 │       ├── codex-prompts/                           # prompts and parsers
 │       │   ├── ask-question-prompt.ts
 │       │   ├── explain-code-prompt.ts
@@ -218,33 +230,49 @@ cd packages/client && ../../node_modules/.bin/vite --port 3000          # front 
 
 > **The port is string concatenation, not addition**: the code does `PORT_PREFIX + NODE_APP_INSTANCE`, so the default `"3000" + "1"` yields `30001`. Changing `NODE_APP_INSTANCE` to `2` yields `30002`, not 3001.
 
-**Upgrading from an older version**: response records now carry a `userId` ownership field and history queries use a compound index. Run the one-off (idempotent) migration once after upgrading:
+**Upgrading from an older version**: response records now carry a `userId` ownership field and history queries use a compound index, and the user collection gains `className` (student class) and `classes` (teacher classes). Run the one-off (idempotent) migration once after upgrading:
 
 ```bash
 cd packages/server
 npm run migrate
 ```
 
+Besides backfilling `userId` and creating indexes, the migration copies the class note that older versions kept in a student's `lastName` into `className` (`classBackfilled` in the output is the number of records updated); existing roles are left untouched (`user` counts as a student), and teacher accounts are created by picking the teacher portal at sign-up.
+
 **Health check**: `curl http://localhost:30001/healthz` returns `{"status":"ok","db":"up"}` when both the process and MongoDB are healthy; point your deployment probe at it.
 
 ### Creating the first account
 
-Accounts must exist in the database first; create one through the sign-up endpoint (`firstName` is required, usernames are unique):
+Accounts must exist in the database first; create one through the sign-up endpoint (`firstName` is required, usernames are unique, and `role` is `student` or `teacher`, defaulting to `student`). Students must supply `className`:
 
 ```bash
+# Student account
 curl -X POST http://localhost:30001/api/auth/signup \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"123456","firstName":"student"}'
+  -d '{"username":"stu2023001","password":"StudentPass123","firstName":"Ming","role":"student","className":"2023 class 1"}'
+
+# Teacher account (classes are assigned by an admin in the dashboard)
+curl -X POST http://localhost:30001/api/auth/signup \
+  -H "Content-Type: application/json" \
+  -d '{"username":"teacher1","password":"TeacherPass123","firstName":"Ms Wang","role":"teacher"}'
 ```
 
-A successful call returns `{"success":true,"token":"…","user":{…}}`; a duplicate username returns `UserExistsError`. Then open <http://localhost:3000/login> and sign in with that account.
+A successful call returns `{"success":true,"token":"…","user":{…}}`; a duplicate username returns `SignupError`, a student without a class returns `ClassError`, and any `role` other than `student` / `teacher` returns `RoleError`. Then open <http://localhost:3000/login> and sign in through the matching portal.
+
+**Admin accounts cannot self-register**: create a student or teacher account as above, then flip its `role` to `admin` in the database:
+
+```bash
+mongosh "mongodb://localhost:27017/CodePilot" --eval 'db.users.updateOne({username:"your-username"},{$set:{role:"admin"}})'
+```
+
+Afterwards an existing admin can also call `POST /api/admin/update-user-role` (`{userId, role}`) to promote an account to `admin` or set it back to `student` / `teacher`.
 
 ### Four-step self-check
 
 1. `curl -i http://localhost:30001` returns anything (a 404 still counts — it proves the port is listening) → the back end is up
 2. Open `http://localhost:3000/login` and sign in with the account you just created → front end and CORS are configured correctly
 3. Ask anything in Concept Q&A (for example "What does `%d` mean in `printf`?") → body text, follow-up suggestions and the rating row appear within 10 seconds
-4. Your name shows up in the top-right corner → session and socket connection are fine
+4. Your name and the **Sign out** button show up in the top-right corner → session and socket connection are fine
 
 ### Common startup failures
 
@@ -382,15 +410,28 @@ Sensitive questions go into a separate `alerts` collection; ordinary off-topic q
 }
 ```
 
-- Teacher side: `GET /api/admin/alerts?handled=false` (list + pending/high-risk counts), `POST /api/admin/alerts/:id/handle`; both are also available in the admin dashboard at `/dashboard`
+- Teacher side: `GET /api/admin/alerts?handled=false` (list + pending/high-risk counts), `POST /api/admin/alerts/:id/handle`; both are also available in the admin / teacher dashboard at `/dashboard`. Teachers only see and handle alerts from **students in their own classes**; handling an alert outside their scope returns 403
 - The same student asking the same sentence within 10 minutes produces only one record; when the classifier is unavailable the system falls back to keywords, and **anything uncertain is treated as a normal question** so nothing is ever falsely flagged
 
-**Dashboard frequent question topics**: `GET /api/admin/frequent-topics?from=YYYY-MM-DD&to=YYYY-MM-DD&lang=zh|en&refresh=1` (admins only):
+**Dashboard data scope (admin / teacher)**:
 
-- `from` / `to` form a closed local-date range covering 00:00–23:59 of each day; omitting both defaults to the last 7 days. The UI defaults to the **Weekly** preset, with **Monthly** (last 30 days) and custom start/end dates (up to 366 days)
-- The server only reads `data.question` and in-card follow-up `followUps[].question` inside the range, cleans them (control characters, code blocks, whitespace, 120-character cap), drops meaningless input and dedupes case-insensitively; at most 120 distinct questions / 500 records go to the model
+- Every dashboard endpoint goes through `verifyUser` + `requireStaff` (`admin` or `teacher`) and is then narrowed by `resolveScope`: an admin without `class` sees the whole school, with `class` only that class; a teacher without `class` sees all classes assigned to them (none assigned means no data), and asking for a class outside their assignment returns 403
+- Narrowing works by resolving the students in scope through `className` and then filtering `responses` and `alerts` with `userId: {$in: …}`
+- Supporting endpoints: `GET /api/admin/classes` (admins get every student class, teachers get their own, for the dropdowns), `GET /api/admin/teachers` (admins only; teacher accounts with their assigned classes), and `POST /api/admin/update-user-classes` (admins only; `{userId, classes}`, the target must be a teacher account, and `classes` may be an array or a comma / semicolon / newline separated string, deduped and capped at 20)
+
+**Dashboard high- and low-rated answers**: `GET /api/admin/feedback-highlights?from=YYYY-MM-DD&to=YYYY-MM-DD&class=<class>&full=1`:
+
+- Uses the main question's `feedback.rating` inside the range: high is `rating >= 4` sorted by stars descending then time descending; low is `1 <= rating <= 2` sorted by stars ascending then time descending; unrated records (missing or 0) belong to neither group
+- At most 3 records per group by default; `full=1` raises the cap to 300 per group for the UI's "Export all" action
+- Returns `{ success, range, class, high[], low[], counts: { high, low, rated } }`, where each item carries `{ id, time, type, rating, reason, question, username, firstName, lastName, className }`
+- The UI shows high and low side by side in the "High & low rated answers" card, which sits next to the "Frequent question topics" card at equal width and height; the exported CSV header is `group,rating,type,question,comment,username,name,class,time`
+
+**Dashboard frequent question topics**: `GET /api/admin/frequent-topics?from=YYYY-MM-DD&to=YYYY-MM-DD&lang=zh|en&class=<class>&refresh=1` (admin / teacher):
+
+- `from` / `to` form a closed local-date range covering 00:00–23:59 of each day; omitting both defaults to the last 7 days. The UI defaults to the **Weekly** preset, with **Monthly** (last 30 days) and custom start/end dates (up to 366 days); `class` follows the dashboard's class dropdown
+- The server only reads `data.question` and in-card follow-up `followUps[].question` inside the range (and within the class scope), cleans them (control characters, code blocks, whitespace, 120-character cap), drops meaningless input and dedupes case-insensitively; at most 120 distinct questions / 500 records go to the model
 - DeepSeek distils the questions into knowledge points: keep only C-learning stumbling blocks, ignore off-topic, test-like or pure full-code requests; reply `{ topics: [{ name, summary, count }] }`, with the number of points floating with the data (usually around 3, at most 6), and **never return raw student questions or personal information**
-- Results are cached for 10 minutes per range + language; `refresh=1` forces regeneration. An empty range returns an empty list without calling the model; a model failure returns 502 and the UI offers Retry to return to the last valid range
+- Results are cached for 10 minutes per range + language + class scope; `refresh=1` forces regeneration. An empty range returns an empty list without calling the model; a model failure returns 502 and the UI offers Retry to return to the last valid range
 - The card shows only topic name, a one-line common-pitfall note, estimated question count and share bar, plus "Distilled from N student questions (M after dedupe)" and update time
 
 ---
@@ -429,8 +470,8 @@ npm test               # run the server and client unit tests
 npm run check:secrets  # scan git-tracked files for likely secrets
 ```
 
-- Server tests live in `packages/server/tests`: parser fallbacks (`parsers.test.ts`), in-memory rate limiting (`rate-limit.test.ts`), response ownership and type whitelist (`ownership.test.ts`), and frequent-topic date ranges / cleaning / prompt and result parsing (`frequent-topics.test.ts`).
-- Client tests live in `packages/client/tests`: answer text escaping/rendering (`text.test.ts`), history restoration (`history.test.ts`), Markdown export and search/merge (`export.test.ts`), and dashboard helpers, CSV and topic date ranges (`dashboard-utils.test.ts`).
+- Server tests live in `packages/server/tests`: parser fallbacks (`parsers.test.ts`), in-memory rate limiting (`rate-limit.test.ts`), response ownership and type whitelist (`ownership.test.ts`), frequent-topic date ranges / cleaning / prompt and result parsing (`frequent-topics.test.ts`), account roles, classes and login portals (`accounts.test.ts`), and dashboard class-scope resolution and cache keys (`class-scope.test.ts`).
+- Client tests live in `packages/client/tests`: answer text escaping/rendering (`text.test.ts`), history restoration (`history.test.ts`), Markdown export and search/merge (`export.test.ts`), and dashboard helpers, CSV (including the high/low export) and topic date ranges (`dashboard-utils.test.ts`).
 - Tests use Node's built-in `node:test` with ts-node for TypeScript; no extra test framework is needed, and the unit tests do not connect to MongoDB or call the model API.
 
 ### Continuous integration

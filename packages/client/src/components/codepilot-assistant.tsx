@@ -13,9 +13,10 @@ import {
     apiInitResponse,
     apiRecentResponses,
     apiSetFeedback,
+    authLogout,
 } from "../api/api";
 import { AuthContext, SocketContext } from "../context";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { Dictionary, Lang, useLang } from "../i18n";
 import { LangSwitch } from "./lang-switch";
@@ -165,9 +166,24 @@ int main() {
 /* ------------------------------ 主体组件 ------------------------------ */
 
 export const CodePilotAssistant = () => {
-    const { context } = useContext(AuthContext);
-    const { socket } = useContext(SocketContext);
+    const { context, setContext } = useContext(AuthContext);
+    const { socket, setSocket } = useContext(SocketContext);
     const { t, copy, lang } = useLang();
+    const navigate = useNavigate();
+
+    /* 退出登录：先通知服务端移除刷新令牌，再断开连接、清空本地登录态 */
+    const logoutHandler = () => {
+        authLogout(context?.token).finally(() => {
+            try {
+                socket?.disconnect?.();
+            } catch (err) {
+                /* 连接已断开时忽略 */
+            }
+            setSocket?.(null);
+            setContext({ token: null, user: null });
+            navigate("/login", { replace: true });
+        });
+    };
 
     /* 入口文案跟着界面语言走；语言切回来时，没动过的默认输入也跟着换 */
     const ENTRY_META = useMemo(() => buildEntryMeta(copy), [copy]);
@@ -1450,9 +1466,10 @@ export const CodePilotAssistant = () => {
                     <span>CodePilot</span>
                 </div>
                 <div className="nav-user">
-                    {context?.user?.role === "admin" && (
+                    {(context?.user?.role === "admin" ||
+                        context?.user?.role === "teacher") && (
                         <Link to="/dashboard" className="nav-admin-link">
-                            {lang === "zh" ? "教学看板" : "Dashboard"}
+                            {t("nav.dashboard")}
                         </Link>
                     )}
                     <LangSwitch />
@@ -1473,6 +1490,13 @@ export const CodePilotAssistant = () => {
                             style={{ width: "100%", height: "100%" }}
                         />
                     </div>
+                    <button
+                        type="button"
+                        className="nav-logout"
+                        onClick={logoutHandler}
+                    >
+                        {t("nav.logout")}
+                    </button>
                 </div>
             </nav>
 

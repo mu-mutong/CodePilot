@@ -69,6 +69,20 @@ export const requireAdmin = (req: any, res: any, next: any) => {
     next();
 };
 
+/** 教学端接口闸门：必须已登录且角色为 admin 或 teacher（具体数据范围在路由内再按班级收窄） */
+export const requireStaff = (req: any, res: any, next: any) => {
+    const user = req.user as { role?: string } | undefined;
+    if (!user || (user.role !== "admin" && user.role !== "teacher")) {
+        res.status(403).json({
+            success: false,
+            name: "Forbidden",
+            message: "Teacher or admin access required",
+        });
+        return;
+    }
+    next();
+};
+
 export const getRefreshToken = (user: any) => {
     /* 加 jti：同一秒内多次登录/注册也能拿到互不相同的刷新令牌，
        否则轮换时会把"另一个相同的令牌"留在数组里，旧令牌还能继续用 */

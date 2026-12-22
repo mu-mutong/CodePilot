@@ -3,6 +3,11 @@ import jwt from "jsonwebtoken";
 import passport from "passport";
 
 import { getUserData, UserModel } from "../models/user";
+import {
+    canUsePortal,
+    normalizeClassName,
+    normalizeSignupRole,
+} from "../utils/accounts";
 import env from "../utils/env";
 import {
     bump,
@@ -65,6 +70,28 @@ loginRouter.post("/signup", signupIpLimiter, (req, res) => {
     const cleanLast =
         typeof lastName === "string" ? lastName.trim().slice(0, 50) : "";
 
+    /* 注册时区分学生 / 教师；管理员账号不开放注册，只能由既有管理员调整角色 */
+    const role = normalizeSignupRole(req.body?.role);
+    if (!role) {
+        res.status(400).json({
+            success: false,
+            name: "RoleError",
+            message: "不支持的角色",
+        });
+        return;
+    }
+    const className = role === "student"
+        ? normalizeClassName(req.body?.className)
+        : "";
+    if (role === "student" && !className) {
+        res.status(400).json({
+            success: false,
+            name: "ClassError",
+            message: "请填写班级",
+        });
+        return;
+    }
+
     if (!USERNAME_RE.test(cleanUsername)) {
         res.status(400).json({
             success: false,
@@ -95,7 +122,12 @@ loginRouter.post("/signup", signupIpLimiter, (req, res) => {
     }
 
     UserModel.register(
-        new UserModel({ username: cleanUsername }),
+        new UserModel({
+            username: cleanUsername,
+            role,
+            className,
+            classes: [],
+        }),
         password,
         (err: any, user: any) => {
             if (err || !user) {
@@ -137,6 +169,8 @@ loginRouter.post("/signup", signupIpLimiter, (req, res) => {
 
 loginRouter.post("/login", loginIpLimiter, (req: any, res: any, next) => {
     const { username, password } = req.body || {};
+    /* 登录入口：student / teacher（未传时不限制，兼容旧客户端） */
+    const portal = req.body?.role;
 
     if (
         typeof username !== "string" ||
@@ -174,6 +208,20 @@ loginRouter.post("/login", loginIpLimiter, (req: any, res: any, next) => {
             res.status(401).json({
                 success: false,
                 message: "用户名或密码错误",
+            });
+            return;
+        }
+
+        /* 密码正确后再检查入口与角色是否匹配，避免把角色信息暴露给猜密码的人 */
+        if (!canUsePortal(user.role, portal)) {
+            resetKey(key);
+            res.status(403).json({
+                success: false,
+                name: "RoleMismatch",
+                message:
+                    portal === "teacher"
+                        ? "该账号不是教师账号，请切换到学生登录"
+                        : "该账号不是学生账号，请切换到教师登录",
             });
             return;
         }

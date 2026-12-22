@@ -506,6 +506,226 @@
     color: #C0392B;
 }
 
+/* 高分 / 低分回答卡片 */
+.dash-topics,
+.dash-highlights {
+    display: flex;
+    flex-direction: column;
+}
+
+.dash-class-field select {
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--text-primary);
+    border: 1px solid var(--bg-tertiary);
+    border-radius: 8px;
+    padding: 5px 8px;
+    background: #fff;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.dash-class-field select:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 2px rgba(255, 140, 66, 0.16);
+}
+
+.dash-hl-columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    flex: 1;
+    align-items: start;
+}
+
+.dash-hl-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.dash-hl-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px dashed var(--bg-tertiary);
+}
+
+.dash-hl-label {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.dash-hl-label.is-high {
+    color: #0E7C66;
+    background: #E6F8F3;
+}
+
+.dash-hl-label.is-low {
+    color: #C0392B;
+    background: #FDE2E1;
+}
+
+.dash-hl-count {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+}
+
+.dash-hl-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.dash-hl-item {
+    border: 1px solid var(--bg-tertiary);
+    border-radius: 10px;
+    padding: 8px 10px;
+    background: #FFFDF8;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.dash-hl-group.is-low .dash-hl-item {
+    background: #FFF9F8;
+}
+
+.dash-hl-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.dash-hl-score {
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.dash-hl-score.is-high {
+    color: #0E7C66;
+}
+
+.dash-hl-score.is-low {
+    color: #C0392B;
+}
+
+.dash-hl-user {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+}
+
+.dash-hl-q {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text-primary);
+    line-height: 1.5;
+    word-break: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.dash-hl-comment {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    word-break: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.dash-hl-empty {
+    font-size: 12px;
+    color: var(--text-secondary);
+    padding: 8px 2px;
+}
+
+/* 教师与班级（仅管理员） */
+.dash-teachers {
+    grid-column: 1 / -1;
+}
+
+.dash-class-catalog {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-bottom: 12px;
+}
+
+.dash-class-empty {
+    color: var(--text-secondary);
+}
+
+.dash-teacher-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.dash-teacher-row {
+    display: grid;
+    grid-template-columns: minmax(160px, 1.2fr) minmax(180px, 2fr) auto;
+    gap: 10px;
+    align-items: center;
+}
+
+.dash-teacher-who {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12.5px;
+    color: var(--text-primary);
+    min-width: 0;
+    word-break: break-word;
+}
+
+.dash-teacher-who span {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+}
+
+.dash-teacher-input {
+    font-family: inherit;
+    font-size: 12.5px;
+    padding: 7px 10px;
+    border: 1px solid var(--bg-tertiary);
+    border-radius: 8px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.dash-teacher-input:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 2px rgba(255, 140, 66, 0.16);
+}
+
 @media (max-width: 860px) {
     .dash-grid {
         grid-template-columns: 1fr;
@@ -544,5 +764,18 @@
     }
     .dash-date-field {
         flex-basis: 100%;
+    }
+}
+
+@media (max-width: 640px) {
+    .dash-hl-columns {
+        grid-template-columns: 1fr;
+    }
+    .dash-class-field {
+        flex-basis: 100%;
+    }
+    .dash-teacher-row {
+        grid-template-columns: 1fr;
+        align-items: stretch;
     }
 }

@@ -51,11 +51,18 @@ const writeCache = (key: string, payload: TopicResult) => {
 
 const generateTopics = async (
     range: DateRange,
-    lang: "zh" | "en"
+    lang: "zh" | "en",
+    userIds: string[] | null
 ): Promise<TopicResult> => {
-    const docs = await ResponseModel.find({
+    /* userIds 为 null 表示全校；空数组表示该范围内没有可统计的学生 */
+    const filter: any = {
         time: { $gte: range.fromDate, $lte: range.toDate },
-    })
+    };
+    if (userIds !== null) {
+        filter.userId = { $in: userIds };
+    }
+
+    const docs = await ResponseModel.find(filter)
         .select("data.question followUps.question")
         .sort({ time: -1 })
         .limit(MAX_DOCUMENTS)
@@ -109,9 +116,15 @@ export const getFrequentTopics = async (params: {
     range: DateRange;
     lang: "zh" | "en";
     refresh?: boolean;
+    /** null = 全校；否则只统计这些学生（班级范围） */
+    userIds?: string[] | null;
+    /** 缓存键里的范围标识（如班级名或 all / none） */
+    scopeKey?: string;
 }): Promise<FrequentTopicsPayload> => {
     const { range, lang, refresh } = params;
-    const key = `${range.from}|${range.to}|${lang}`;
+    const userIds = params.userIds === undefined ? null : params.userIds;
+    const scopeKey = params.scopeKey || "all";
+    const key = `${range.from}|${range.to}|${lang}|${scopeKey}`;
 
     if (!refresh) {
         const cached = readCache(key);
@@ -123,7 +136,7 @@ export const getFrequentTopics = async (params: {
         }
     }
 
-    const task = generateTopics(range, lang);
+    const task = generateTopics(range, lang, userIds);
     inflight.set(key, task);
     try {
         const payload = await task;

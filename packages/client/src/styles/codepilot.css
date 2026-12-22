@@ -326,6 +326,83 @@ h6 {
     background: rgba(255, 255, 255, 0.1);
 }
 
+
+/* 登录 / 注册：学生 / 教师身份切换 */
+.login-role-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 4px;
+    border-radius: var(--border-radius-sm);
+    background: var(--bg-secondary);
+    border: 1px solid var(--bg-tertiary);
+}
+
+.login-role-option {
+    border: none;
+    background: transparent;
+    border-radius: 10px;
+    padding: 9px 10px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.login-role-option:hover {
+    color: var(--text-primary);
+}
+
+.login-role-option.is-active {
+    background: #fff;
+    color: var(--accent-primary);
+    font-weight: 600;
+    box-shadow: 0 2px 8px rgba(45, 52, 54, 0.08);
+}
+
+.login-role-option:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+}
+
+.login-role-hint {
+    margin: -6px 0 18px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--text-secondary);
+    background: var(--bg-secondary);
+    border-radius: 10px;
+    padding: 10px 12px;
+}
+
+/* 工作区导航：退出登录按钮 */
+.nav-logout {
+    border: 1px solid var(--bg-tertiary);
+    background: #fff;
+    color: var(--text-secondary);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.nav-logout:hover {
+    color: var(--accent-primary);
+    border-color: var(--accent-primary);
+    background: #FFF7EF;
+}
+
+.nav-logout:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+}
+
 /* Dashboard Specifics */
 .dashboard-container {
     padding-top: 110px;

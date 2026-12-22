@@ -15,6 +15,10 @@ export interface IUser extends mongoose.Document {
     firstName: string;
     lastName: string;
     role: string;
+    /* 学生所属班级；教师不填写，由管理员分配任课班级 */
+    className: string;
+    /* 教师被管理员分配的班级列表 */
+    classes: string[];
     canUseToolbox: boolean;
     refreshToken: Array<{ refreshToken: string }>;
     generating: boolean;
@@ -28,6 +32,8 @@ export const getUserData = (user: IUser) => {
         firstName: user.firstName,
         lastName: user.lastName,
         role: user.role,
+        className: user.className || "",
+        classes: Array.isArray(user.classes) ? user.classes : [],
         canUseToolbox: user.canUseToolbox,
     };
 };
@@ -49,8 +55,16 @@ const UserSchema = new Schema({
     },
     role: {
         type: String,
-        enum: ["admin", "user", "student"],
-        default: "user",
+        enum: ["admin", "user", "student", "teacher"],
+        default: "student",
+    },
+    className: {
+        type: String,
+        default: "",
+    },
+    classes: {
+        type: [String],
+        default: [],
     },
     canUseToolbox: {
         type: Boolean,

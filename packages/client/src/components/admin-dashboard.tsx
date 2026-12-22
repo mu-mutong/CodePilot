@@ -2,18 +2,23 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 
 import {
     apiGetAlerts,
-    apiGetAverageRatingByType,
+    apiGetClasses,
+    apiGetFeedbackHighlights,
     apiGetFrequentTopics,
     apiGetResponseCount,
     apiGetResponseTypeHistogram,
     apiGetStudentUsage,
+    apiGetTeachers,
     apiHandleAlert,
+    apiUpdateUserClasses,
 } from "../api/admin-api";
 import { AuthContext } from "../context";
 import { useLang } from "../i18n";
 import { downloadText } from "./codepilot/export";
 import {
+    bucketOfType,
     buildDashboardCsv,
+    buildHighlightsCsv,
     defaultTopicRange,
     detectTopicPreset,
     isValidTopicRange,
@@ -22,8 +27,8 @@ import {
     topicPresetRange,
     type AlertRow,
     type EntryBucket,
+    type HighlightItem,
     type KnowledgeTopic,
-    type RatingAverage,
     type TopicPreset,
     type TypeCount,
     type UsageRow,
@@ -32,12 +37,12 @@ import {
 const TEXT = {
     zh: {
         title: "教学看板",
-        subtitle: "学生使用情况、回答类型、评分与需要关注的提问",
+        subtitle: "学生使用情况、回答类型、评分回答与需要关注的提问",
         refresh: "刷新数据",
         exportCsv: "导出 CSV",
         exported: "CSV 已导出",
         loading: "正在加载看板数据…",
-        loadFailed: "看板数据加载失败，请确认管理员权限后重试",
+        loadFailed: "看板数据加载失败，请确认教师或管理员权限后重试",
         handleFailed: "标记预警失败，请稍后再试",
         empty: "暂无数据",
         totalResponses: "累计回答",
@@ -49,8 +54,19 @@ const TEXT = {
         activeHint: "按回答数量排序",
         typesTitle: "回答类型分布",
         typesHint: "含错误诊断等全部入口",
-        ratingsTitle: "评分汇总",
-        ratingsHint: "各类型平均评分（1–5 分）",
+        highlightsTitle: "高分与低分回答",
+        highlightsHint: "按学生评分挑选，最多各 3 条；导出可看全部",
+        highLabel: "高分回答",
+        lowLabel: "低分回答",
+        highlightsLoading: "正在加载评分回答…",
+        highlightsEmpty: "该时间段暂无已评分回答",
+        highlightsFailed: "高分/低分回答加载失败，请稍后重试",
+        highlightsMeta: "共 {high} 条高分 · {low} 条低分 · {rated} 条已评分",
+        highlightsExport: "导出全部",
+        highlightsExporting: "正在导出…",
+        highlightsExportDone: "高分/低分回答已导出",
+        highlightsExportEmpty: "当前范围内没有可导出的回答",
+        highlightsExportFailed: "导出失败，请稍后重试",
         topicsTitle: "高频提问知识点",
         topicsHint: "AI 清洗学生提问后提炼，不展示原提问",
         topicsPresetsLabel: "时间范围快捷选择",
@@ -58,6 +74,8 @@ const TEXT = {
         presetMonth: "每月",
         fromLabel: "开始日期",
         toLabel: "结束日期",
+        classLabel: "班级",
+        classAll: "全部班级",
         queryTopics: "统计",
         refreshTopics: "重新提炼",
         topicsLoading: "正在提炼该时间段的高频知识点…",
@@ -74,23 +92,34 @@ const TEXT = {
         markHandled: "标记已处理",
         handledTag: "已处理",
         responses: "条回答",
-        avg: "平均",
-        ratings: "条评分",
         buckets: {
             ask: "概念问答",
             read: "代码理解",
             diag: "错误诊断",
             other: "其他类型",
         },
+        teachersTitle: "教师与班级",
+        teachersHint: "为教师账号分配可查看的班级，保存后立即生效",
+        teachersEmpty: "暂无教师账号",
+        teachersClassPh: "多个班级用逗号分隔，例如：2023 级 1 班, 2023 级 2 班",
+        teachersSave: "保存",
+        teachersSaving: "保存中…",
+        teachersSaved: "已保存",
+        teachersSaveFailed: "保存失败，请稍后重试",
+        teachersLoadFailed: "教师列表加载失败，请稍后重试",
+        teachersAssigned: "已分配",
+        teachersNone: "未分配班级",
+        classCatalog: "学生班级",
+        classCatalogEmpty: "暂无学生班级",
     },
     en: {
         title: "Teaching dashboard",
-        subtitle: "Student usage, answer types, ratings and questions that need attention",
+        subtitle: "Student usage, answer types, rated answers and questions that need attention",
         refresh: "Refresh",
         exportCsv: "Export CSV",
         exported: "CSV exported",
         loading: "Loading dashboard data…",
-        loadFailed: "Could not load the dashboard — confirm admin access and retry",
+        loadFailed: "Could not load the dashboard — confirm teacher or admin access and retry",
         handleFailed: "Could not update the alert, please try again",
         empty: "No data yet",
         totalResponses: "Total answers",
@@ -102,8 +131,19 @@ const TEXT = {
         activeHint: "Sorted by number of answers",
         typesTitle: "Answer types",
         typesHint: "All entries, including error diagnosis",
-        ratingsTitle: "Rating summary",
-        ratingsHint: "Average rating per type (1–5)",
+        highlightsTitle: "Top & bottom rated answers",
+        highlightsHint: "Picked by student ratings, up to 3 each; export to see all",
+        highLabel: "High-rated",
+        lowLabel: "Low-rated",
+        highlightsLoading: "Loading rated answers…",
+        highlightsEmpty: "No rated answers in this period",
+        highlightsFailed: "Could not load rated answers, please try again",
+        highlightsMeta: "{high} high · {low} low · {rated} rated",
+        highlightsExport: "Export all",
+        highlightsExporting: "Exporting…",
+        highlightsExportDone: "Highlights exported",
+        highlightsExportEmpty: "Nothing to export in this range",
+        highlightsExportFailed: "Export failed, please try again",
         topicsTitle: "Frequent question topics",
         topicsHint: "AI-distilled from cleaned student questions; raw questions are not shown",
         topicsPresetsLabel: "Quick date range",
@@ -111,6 +151,8 @@ const TEXT = {
         presetMonth: "Monthly",
         fromLabel: "Start date",
         toLabel: "End date",
+        classLabel: "Class",
+        classAll: "All classes",
         queryTopics: "Apply",
         refreshTopics: "Re-distill",
         topicsLoading: "Distilling knowledge points for this period…",
@@ -127,38 +169,75 @@ const TEXT = {
         markHandled: "Mark handled",
         handledTag: "Handled",
         responses: "answers",
-        avg: "avg",
-        ratings: "ratings",
         buckets: {
             ask: "Concept Q&A",
             read: "Code Reading",
             diag: "Error Diagnosis",
             other: "Other",
         },
+        teachersTitle: "Teachers & classes",
+        teachersHint: "Assign classes to teacher accounts; changes apply immediately",
+        teachersEmpty: "No teacher accounts yet",
+        teachersClassPh: "Separate classes with commas, e.g. Class 1, Class 2",
+        teachersSave: "Save",
+        teachersSaving: "Saving…",
+        teachersSaved: "Saved",
+        teachersSaveFailed: "Could not save, please try again",
+        teachersLoadFailed: "Could not load teachers, please try again",
+        teachersAssigned: "Assigned",
+        teachersNone: "No classes assigned",
+        classCatalog: "Student classes",
+        classCatalogEmpty: "No student classes yet",
     },
 } as const;
+
+interface TeacherRow {
+    id: string;
+    username: string;
+    firstName: string;
+    lastName: string;
+    classes: string[];
+}
+
+const splitClasses = (value: string): string[] =>
+    value
+        .split(/[,，;；\n]/)
+        .map((part) => part.replace(/\s+/g, " ").trim())
+        .filter(Boolean);
 
 export const AdminDashboard = () => {
     const { context } = useContext(AuthContext);
     const { lang } = useLang();
     const text = TEXT[lang] || TEXT.zh;
+    const isAdmin = context?.user?.role === "admin";
 
     const [students, setStudents] = useState<UsageRow[]>([]);
     const [typeHistogram, setTypeHistogram] = useState<TypeCount[]>([]);
-    const [ratingAverage, setRatingAverage] = useState<RatingAverage[]>([]);
     const [alerts, setAlerts] = useState<AlertRow[]>([]);
     const [alertCounts, setAlertCounts] = useState({ pending: 0, high: 0 });
     const [summary, setSummary] = useState({ totalCount: 0, ratedCount: 0 });
+    const [classes, setClasses] = useState<string[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const [busyAlert, setBusyAlert] = useState("");
 
-    // 高频提问知识点：默认每周，可切每月或自选起止日期
+    // 教师与班级（仅管理员）
+    const [teachers, setTeachers] = useState<TeacherRow[]>([]);
+    const [teacherDrafts, setTeacherDrafts] = useState<Record<string, string>>(
+        {}
+    );
+    const [busyTeacher, setBusyTeacher] = useState("");
+    const [teacherNotice, setTeacherNotice] = useState("");
+    const [teacherError, setTeacherError] = useState("");
+
+    // 高频提问知识点：默认每周，可切每月或自选起止日期，可按班级筛选
     const [topicRange, setTopicRange] = useState(() => defaultTopicRange());
     const [activePreset, setActivePreset] = useState<TopicPreset>("week");
+    const [topicClass, setTopicClass] = useState("");
     const [topicRequest, setTopicRequest] = useState(() => ({
         ...defaultTopicRange(),
+        className: "",
         force: false,
         seq: 0,
     }));
@@ -173,31 +252,62 @@ export const AdminDashboard = () => {
     const topicSeq = useRef(0);
     const topicLoadSeq = useRef(0);
 
+    // 高分 / 低分回答：同样按时间范围与班级筛选
+    const [highlightRange, setHighlightRange] = useState(() =>
+        defaultTopicRange()
+    );
+    const [highlightPreset, setHighlightPreset] =
+        useState<TopicPreset>("week");
+    const [highlightClass, setHighlightClass] = useState("");
+    const [highlightRequest, setHighlightRequest] = useState(() => ({
+        ...defaultTopicRange(),
+        className: "",
+        seq: 0,
+    }));
+    const [highlights, setHighlights] = useState<{
+        high: HighlightItem[];
+        low: HighlightItem[];
+    }>({ high: [], low: [] });
+    const [highlightCounts, setHighlightCounts] = useState({
+        high: 0,
+        low: 0,
+        rated: 0,
+    });
+    const [highlightsLoading, setHighlightsLoading] = useState(true);
+    const [highlightsError, setHighlightsError] = useState("");
+    const [exportingHighlights, setExportingHighlights] = useState(false);
+    const highlightSeq = useRef(0);
+    const highlightLoadSeq = useRef(0);
+
+    const flashNotice = useCallback((message: string) => {
+        setNotice(message);
+        window.setTimeout(() => setNotice(""), 2400);
+    }, []);
+
     const load = useCallback(async () => {
         const token = context?.token;
         if (!token) return;
         setLoading(true);
         setError("");
         try {
-            const [uRes, hRes, rRes, cRes, aRes] = await Promise.all([
+            const [uRes, hRes, cRes, aRes, classRes] = await Promise.all([
                 apiGetStudentUsage(token),
                 apiGetResponseTypeHistogram(token),
-                apiGetAverageRatingByType(token),
                 apiGetResponseCount(token),
                 apiGetAlerts(token, 100),
+                apiGetClasses(token),
             ]);
-            const [uData, hData, rData, cData, aData] = await Promise.all([
+            const [uData, hData, cData, aData, classData] = await Promise.all([
                 uRes.json().catch(() => ({})),
                 hRes.json().catch(() => ({})),
-                rRes.json().catch(() => ({})),
                 cRes.json().catch(() => ({})),
                 aRes.json().catch(() => ({})),
+                classRes.json().catch(() => ({})),
             ]);
 
             if (
                 !uData?.success &&
                 !hData?.success &&
-                !rData?.success &&
                 !cData?.success &&
                 !aData?.success
             ) {
@@ -206,7 +316,6 @@ export const AdminDashboard = () => {
 
             if (uData?.success) setStudents(uData.responses || []);
             if (hData?.success) setTypeHistogram(hData.histogram || []);
-            if (rData?.success) setRatingAverage(rData.average || []);
             if (cData?.success) {
                 setSummary({
                     totalCount: Number(cData.totalCount) || 0,
@@ -220,20 +329,54 @@ export const AdminDashboard = () => {
                     high: Number(aData.counts?.high) || 0,
                 });
             }
+            if (classData?.success) {
+                setClasses(Array.isArray(classData.classes) ? classData.classes : []);
+            }
+
+            if (isAdmin) {
+                try {
+                    const tRes = await apiGetTeachers(token);
+                    const tData = await tRes.json().catch(() => ({}));
+                    if (tRes.ok && tData?.success) {
+                        const rows: TeacherRow[] = (tData.teachers || []).map(
+                            (row: any) => ({
+                                id: String(row.id || ""),
+                                username: row.username || "",
+                                firstName: row.firstName || "",
+                                lastName: row.lastName || "",
+                                classes: Array.isArray(row.classes)
+                                    ? row.classes
+                                    : [],
+                            })
+                        );
+                        setTeachers(rows);
+                        const drafts: Record<string, string> = {};
+                        rows.forEach((row) => {
+                            drafts[row.id] = row.classes.join(", ");
+                        });
+                        setTeacherDrafts(drafts);
+                        setTeacherError("");
+                    } else {
+                        setTeacherError(text.teachersLoadFailed);
+                    }
+                } catch (err) {
+                    setTeacherError(text.teachersLoadFailed);
+                }
+            }
         } catch (err) {
             setError(text.loadFailed);
         } finally {
             setLoading(false);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [context?.token, lang]);
+    }, [context?.token, lang, isAdmin]);
 
     useEffect(() => {
         load();
     }, [load]);
 
     const loadTopics = useCallback(
-        async (from: string, to: string, force: boolean) => {
+        async (from: string, to: string, force: boolean, className: string) => {
             const token = context?.token;
             if (!token) return;
             const requestId = ++topicLoadSeq.current;
@@ -246,6 +389,7 @@ export const AdminDashboard = () => {
                     to,
                     lang,
                     refresh: force,
+                    className,
                 });
                 const data = await res.json().catch(() => ({}));
                 if (requestId !== topicLoadSeq.current) return;
@@ -286,16 +430,26 @@ export const AdminDashboard = () => {
     );
 
     useEffect(() => {
-        loadTopics(topicRequest.from, topicRequest.to, topicRequest.force);
+        loadTopics(
+            topicRequest.from,
+            topicRequest.to,
+            topicRequest.force,
+            topicRequest.className
+        );
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [loadTopics, topicRequest]);
 
     const requestTopics = useCallback(
-        (range: { from: string; to: string }, force = false) => {
+        (
+            range: { from: string; to: string },
+            className: string,
+            force = false
+        ) => {
             topicSeq.current += 1;
             setTopicRequest({
                 from: range.from,
                 to: range.to,
+                className,
                 force,
                 seq: topicSeq.current,
             });
@@ -307,7 +461,7 @@ export const AdminDashboard = () => {
         const range = topicPresetRange(preset);
         setActivePreset(preset);
         setTopicRange(range);
-        requestTopics(range, false);
+        requestTopics(range, topicClass, false);
     };
 
     const submitTopicRange = () => {
@@ -316,7 +470,14 @@ export const AdminDashboard = () => {
             return;
         }
         setActivePreset(detectTopicPreset(topicRange));
-        requestTopics(topicRange, false);
+        requestTopics(topicRange, topicClass, false);
+    };
+
+    const changeTopicClass = (value: string) => {
+        setTopicClass(value);
+        if (isValidTopicRange(topicRange)) {
+            requestTopics(topicRange, value, false);
+        }
     };
 
     const refreshTopics = () => {
@@ -324,18 +485,207 @@ export const AdminDashboard = () => {
             setTopicsError(text.topicsRangeInvalid);
             return;
         }
-        requestTopics(topicRange, true);
+        requestTopics(topicRange, topicClass, true);
     };
 
-    // 重试时回到上一次生效的区间，并让日期输入框与结果保持一致
+    // 重试时回到上一次生效的区间与班级，并让控件与结果保持一致
     const retryTopics = () => {
         const applied = {
             from: topicRequest.from,
             to: topicRequest.to,
         };
         setTopicRange(applied);
+        setTopicClass(topicRequest.className);
         setActivePreset(detectTopicPreset(applied));
-        requestTopics(applied, true);
+        requestTopics(applied, topicRequest.className, true);
+    };
+
+    const loadHighlights = useCallback(
+        async (from: string, to: string, className: string) => {
+            const token = context?.token;
+            if (!token) return;
+            const requestId = ++highlightLoadSeq.current;
+            const messages = TEXT[lang] || TEXT.zh;
+            setHighlightsLoading(true);
+            setHighlightsError("");
+            try {
+                const res = await apiGetFeedbackHighlights(token, {
+                    from,
+                    to,
+                    className,
+                });
+                const data = await res.json().catch(() => ({}));
+                if (requestId !== highlightLoadSeq.current) return;
+                if (!res.ok || !data?.success) {
+                    const code =
+                        typeof data?.message === "string" ? data.message : "";
+                    if (
+                        code === "INVALID_DATE" ||
+                        code === "INVALID_RANGE" ||
+                        code === "RANGE_TOO_LARGE"
+                    ) {
+                        setHighlights({ high: [], low: [] });
+                        setHighlightsError(messages.topicsRangeInvalid);
+                        return;
+                    }
+                    throw new Error(code || "highlights failed");
+                }
+                setHighlights({
+                    high: Array.isArray(data.high) ? data.high : [],
+                    low: Array.isArray(data.low) ? data.low : [],
+                });
+                setHighlightCounts({
+                    high: Number(data.counts?.high) || 0,
+                    low: Number(data.counts?.low) || 0,
+                    rated: Number(data.counts?.rated) || 0,
+                });
+            } catch (err) {
+                if (requestId !== highlightLoadSeq.current) return;
+                setHighlights({ high: [], low: [] });
+                setHighlightsError(messages.highlightsFailed);
+            } finally {
+                if (requestId === highlightLoadSeq.current) {
+                    setHighlightsLoading(false);
+                }
+            }
+        },
+        [context?.token, lang]
+    );
+
+    useEffect(() => {
+        loadHighlights(
+            highlightRequest.from,
+            highlightRequest.to,
+            highlightRequest.className
+        );
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [loadHighlights, highlightRequest]);
+
+    const requestHighlights = useCallback(
+        (range: { from: string; to: string }, className: string) => {
+            highlightSeq.current += 1;
+            setHighlightRequest({
+                from: range.from,
+                to: range.to,
+                className,
+                seq: highlightSeq.current,
+            });
+        },
+        []
+    );
+
+    const applyHighlightPreset = (preset: "week" | "month") => {
+        const range = topicPresetRange(preset);
+        setHighlightPreset(preset);
+        setHighlightRange(range);
+        requestHighlights(range, highlightClass);
+    };
+
+    const submitHighlightRange = () => {
+        if (!isValidTopicRange(highlightRange)) {
+            setHighlightsError(text.topicsRangeInvalid);
+            return;
+        }
+        setHighlightPreset(detectTopicPreset(highlightRange));
+        requestHighlights(highlightRange, highlightClass);
+    };
+
+    const changeHighlightClass = (value: string) => {
+        setHighlightClass(value);
+        if (isValidTopicRange(highlightRange)) {
+            requestHighlights(highlightRange, value);
+        }
+    };
+
+    const retryHighlights = () => {
+        const applied = {
+            from: highlightRequest.from,
+            to: highlightRequest.to,
+        };
+        setHighlightRange(applied);
+        setHighlightClass(highlightRequest.className);
+        setHighlightPreset(detectTopicPreset(applied));
+        requestHighlights(applied, highlightRequest.className);
+    };
+
+    const exportHighlights = async () => {
+        const token = context?.token;
+        if (!token || exportingHighlights) return;
+        setExportingHighlights(true);
+        try {
+            const res = await apiGetFeedbackHighlights(token, {
+                from: highlightRequest.from,
+                to: highlightRequest.to,
+                className: highlightRequest.className,
+                full: true,
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data?.success) throw new Error("export failed");
+            const high: HighlightItem[] = Array.isArray(data.high)
+                ? data.high
+                : [];
+            const low: HighlightItem[] = Array.isArray(data.low)
+                ? data.low
+                : [];
+            if (high.length === 0 && low.length === 0) {
+                flashNotice(text.highlightsExportEmpty);
+                return;
+            }
+            const csv = buildHighlightsCsv({
+                high,
+                low,
+                from: highlightRequest.from,
+                to: highlightRequest.to,
+                className: highlightRequest.className,
+            });
+            downloadText(
+                `codepilot-highlights-${highlightRequest.from}_${highlightRequest.to}.csv`,
+                csv,
+                "text/csv;charset=utf-8"
+            );
+            flashNotice(text.highlightsExportDone);
+        } catch (err) {
+            flashNotice(text.highlightsExportFailed);
+        } finally {
+            setExportingHighlights(false);
+        }
+    };
+
+    const saveTeacherClasses = async (teacher: TeacherRow) => {
+        const token = context?.token;
+        if (!token || busyTeacher) return;
+        setBusyTeacher(teacher.id);
+        setTeacherNotice("");
+        setTeacherError("");
+        try {
+            const draft = teacherDrafts[teacher.id] || "";
+            const nextClasses = splitClasses(draft);
+            const res = await apiUpdateUserClasses(
+                token,
+                teacher.id,
+                nextClasses
+            );
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data?.success) throw new Error("save failed");
+            const saved: string[] = Array.isArray(data.user?.classes)
+                ? data.user.classes
+                : nextClasses;
+            setTeachers((prev) =>
+                prev.map((row) =>
+                    row.id === teacher.id ? { ...row, classes: saved } : row
+                )
+            );
+            setTeacherDrafts((prev) => ({
+                ...prev,
+                [teacher.id]: saved.join(", "),
+            }));
+            setTeacherNotice(text.teachersSaved);
+            window.setTimeout(() => setTeacherNotice(""), 2400);
+        } catch (err) {
+            setTeacherError(text.teachersSaveFailed);
+        } finally {
+            setBusyTeacher("");
+        }
     };
 
     const typeSummary = useMemo(
@@ -396,15 +746,13 @@ export const AdminDashboard = () => {
             ratedCount: summary.ratedCount,
             students,
             typeHistogram,
-            ratingAverage,
             alerts,
             pendingAlerts: alertCounts.pending,
             highAlerts: alertCounts.high,
         });
         const stamp = new Date().toISOString().slice(0, 10);
         downloadText(`codepilot-dashboard-${stamp}.csv`, csv, "text/csv;charset=utf-8");
-        setNotice(text.exported);
-        window.setTimeout(() => setNotice(""), 2200);
+        flashNotice(text.exported);
     };
 
     const bucketKeys: EntryBucket[] = ["ask", "read", "diag", "other"];
@@ -424,6 +772,95 @@ export const AdminDashboard = () => {
         .replace("{total}", String(topicsMeta.totalQuestions))
         .replace("{unique}", String(topicsMeta.uniqueQuestions))
         .replace("{time}", topicUpdatedAt);
+    const highlightMetaText = text.highlightsMeta
+        .replace("{high}", String(highlightCounts.high))
+        .replace("{low}", String(highlightCounts.low))
+        .replace("{rated}", String(highlightCounts.rated));
+
+    const renderClassSelect = (
+        value: string,
+        onChange: (value: string) => void,
+        ariaLabel: string
+    ) => (
+        <label className="dash-date-field dash-class-field">
+            <span>{text.classLabel}</span>
+            <select
+                aria-label={ariaLabel}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+            >
+                <option value="">{text.classAll}</option>
+                {classes.map((name) => (
+                    <option value={name} key={name}>
+                        {name}
+                    </option>
+                ))}
+            </select>
+        </label>
+    );
+
+    const renderHighlightGroup = (
+        group: "high" | "low",
+        items: HighlightItem[]
+    ) => (
+        <div className={`dash-hl-group is-${group}`}>
+            <div className="dash-hl-group-head">
+                <span className={`dash-hl-label is-${group}`}>
+                    {group === "high" ? text.highLabel : text.lowLabel}
+                </span>
+                <span className="dash-hl-count">
+                    {group === "high"
+                        ? highlightCounts.high
+                        : highlightCounts.low}
+                </span>
+            </div>
+            {items.length === 0 ? (
+                <div className="dash-hl-empty">{text.empty}</div>
+            ) : (
+                <div className="dash-hl-list">
+                    {items.map((item) => {
+                        const bucket = bucketOfType(item.type || "");
+                        const studentName = `${item.firstName || ""} ${
+                            item.lastName || ""
+                        }`.trim();
+                        return (
+                            <div className="dash-hl-item" key={item.id}>
+                                <div className="dash-hl-top">
+                                    <span className={`dash-hl-score is-${group}`}>
+                                        {Number(item.rating) || 0} ★
+                                    </span>
+                                    <span className={`dash-badge is-${bucket}`}>
+                                        {text.buckets[bucket]}
+                                    </span>
+                                    <span
+                                        className="dash-hl-user"
+                                        title={
+                                            studentName
+                                                ? `${item.username} · ${studentName}`
+                                                : item.username || ""
+                                        }
+                                    >
+                                        {item.username || studentName || ""}
+                                        {item.className
+                                            ? ` · ${item.className}`
+                                            : ""}
+                                    </span>
+                                </div>
+                                <p className="dash-hl-q">
+                                    {item.question || "—"}
+                                </p>
+                                {item.reason && (
+                                    <p className="dash-hl-comment">
+                                        “{item.reason}”
+                                    </p>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+        </div>
+    );
 
     return (
         <div className="dash-root">
@@ -506,6 +943,9 @@ export const AdminDashboard = () => {
                                                 <span className="dash-bar-name">
                                                     {student.username}
                                                     {name ? ` · ${name}` : ""}
+                                                    {student.className
+                                                        ? ` · ${student.className}`
+                                                        : ""}
                                                 </span>
                                                 <span className="dash-bar-track">
                                                     <span
@@ -566,40 +1006,143 @@ export const AdminDashboard = () => {
                             )}
                         </section>
 
-                        <section className="dash-card">
+                        <section className="dash-card dash-highlights">
                             <div className="dash-card-head">
-                                <h2>{text.ratingsTitle}</h2>
-                                <span>{text.ratingsHint}</span>
+                                <h2>{text.highlightsTitle}</h2>
+                                <span>{text.highlightsHint}</span>
                             </div>
-                            {ratingAverage.length === 0 ? (
-                                <div className="dash-empty">{text.empty}</div>
-                            ) : (
-                                <div className="dash-list">
-                                    {ratingAverage.map((row) => {
-                                        const avg = Number(row.average) || 0;
-                                        return (
-                                            <div className="dash-bar-row" key={row._id}>
-                                                <span className="dash-bar-name">
-                                                    {row._id}
-                                                </span>
-                                                <span className="dash-bar-track">
-                                                    <span
-                                                        className="dash-bar-fill is-rating"
-                                                        style={{
-                                                            width: `${Math.max(
-                                                                0,
-                                                                Math.min(100, (avg / 5) * 100)
-                                                            )}%`,
-                                                        }}
-                                                    />
-                                                </span>
-                                                <span className="dash-bar-value">
-                                                    {avg.toFixed(2)}
-                                                </span>
-                                            </div>
-                                        );
-                                    })}
+                            <div className="dash-topics-controls">
+                                <div
+                                    className="dash-topics-presets"
+                                    role="group"
+                                    aria-label={text.topicsPresetsLabel}
+                                >
+                                    <button
+                                        type="button"
+                                        className={
+                                            "btn-chip dash-preset" +
+                                            (highlightPreset === "week"
+                                                ? " is-active"
+                                                : "")
+                                        }
+                                        aria-pressed={highlightPreset === "week"}
+                                        onClick={() => applyHighlightPreset("week")}
+                                    >
+                                        {text.presetWeek}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={
+                                            "btn-chip dash-preset" +
+                                            (highlightPreset === "month"
+                                                ? " is-active"
+                                                : "")
+                                        }
+                                        aria-pressed={highlightPreset === "month"}
+                                        onClick={() => applyHighlightPreset("month")}
+                                    >
+                                        {text.presetMonth}
+                                    </button>
                                 </div>
+                                <label className="dash-date-field">
+                                    <span>{text.fromLabel}</span>
+                                    <input
+                                        type="date"
+                                        aria-label={text.fromLabel}
+                                        value={highlightRange.from}
+                                        max={highlightRange.to || undefined}
+                                        onChange={(e) => {
+                                            setHighlightPreset("custom");
+                                            const value = e.target.value;
+                                            setHighlightRange((prev) => ({
+                                                ...prev,
+                                                from: value,
+                                            }));
+                                        }}
+                                    />
+                                </label>
+                                <label className="dash-date-field">
+                                    <span>{text.toLabel}</span>
+                                    <input
+                                        type="date"
+                                        aria-label={text.toLabel}
+                                        value={highlightRange.to}
+                                        min={highlightRange.from || undefined}
+                                        onChange={(e) => {
+                                            setHighlightPreset("custom");
+                                            const value = e.target.value;
+                                            setHighlightRange((prev) => ({
+                                                ...prev,
+                                                to: value,
+                                            }));
+                                        }}
+                                    />
+                                </label>
+                                {renderClassSelect(
+                                    highlightClass,
+                                    changeHighlightClass,
+                                    text.classLabel
+                                )}
+                                <button
+                                    type="button"
+                                    className="btn-chip dash-topics-apply"
+                                    onClick={submitHighlightRange}
+                                    disabled={highlightsLoading}
+                                >
+                                    {text.queryTopics}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn-chip"
+                                    onClick={exportHighlights}
+                                    disabled={
+                                        exportingHighlights || highlightsLoading
+                                    }
+                                >
+                                    {exportingHighlights
+                                        ? text.highlightsExporting
+                                        : text.highlightsExport}
+                                </button>
+                            </div>
+                            {highlightsLoading ? (
+                                <div className="dash-empty">
+                                    {text.highlightsLoading}
+                                </div>
+                            ) : highlightsError ? (
+                                <div
+                                    className="dash-empty dash-topics-error"
+                                    role="alert"
+                                >
+                                    <span>{highlightsError}</span>
+                                    <button
+                                        type="button"
+                                        className="btn-chip"
+                                        onClick={retryHighlights}
+                                    >
+                                        {text.topicsRetry}
+                                    </button>
+                                </div>
+                            ) : highlights.high.length === 0 &&
+                              highlights.low.length === 0 ? (
+                                <div className="dash-empty">
+                                    {text.highlightsEmpty}
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="dash-hl-columns">
+                                        {renderHighlightGroup(
+                                            "high",
+                                            highlights.high
+                                        )}
+                                        {renderHighlightGroup(
+                                            "low",
+                                            highlights.low
+                                        )}
+                                    </div>
+                                    <div className="dash-topics-meta">
+                                        {highlightMetaText}
+                                    </div>
+                                </>
                             )}
                         </section>
 
@@ -675,6 +1218,11 @@ export const AdminDashboard = () => {
                                         }}
                                     />
                                 </label>
+                                {renderClassSelect(
+                                    topicClass,
+                                    changeTopicClass,
+                                    text.classLabel
+                                )}
                                 <button
                                     type="button"
                                     className="btn-chip dash-topics-apply"
@@ -818,6 +1366,111 @@ export const AdminDashboard = () => {
                                 </div>
                             )}
                         </section>
+
+                        {isAdmin && (
+                            <section className="dash-card dash-teachers">
+                                <div className="dash-card-head">
+                                    <h2>{text.teachersTitle}</h2>
+                                    <span>{text.teachersHint}</span>
+                                </div>
+                                <div className="dash-class-catalog">
+                                    <span>{text.classCatalog}:</span>
+                                    {classes.length === 0 ? (
+                                        <span className="dash-class-empty">
+                                            {text.classCatalogEmpty}
+                                        </span>
+                                    ) : (
+                                        classes.map((name) => (
+                                            <span className="dash-tag" key={name}>
+                                                {name}
+                                            </span>
+                                        ))
+                                    )}
+                                </div>
+                                {teacherError && (
+                                    <div className="dash-error" role="alert">
+                                        {teacherError}
+                                    </div>
+                                )}
+                                {teacherNotice && (
+                                    <span className="dash-notice">
+                                        {teacherNotice}
+                                    </span>
+                                )}
+                                {teachers.length === 0 ? (
+                                    <div className="dash-empty">
+                                        {text.teachersEmpty}
+                                    </div>
+                                ) : (
+                                    <div className="dash-teacher-list">
+                                        {teachers.map((teacher) => {
+                                            const name = `${teacher.firstName || ""} ${teacher.lastName || ""}`.trim();
+                                            return (
+                                                <div
+                                                    className="dash-teacher-row"
+                                                    key={teacher.id}
+                                                >
+                                                    <div className="dash-teacher-who">
+                                                        <strong>
+                                                            {teacher.username}
+                                                        </strong>
+                                                        {name && (
+                                                            <span>{name}</span>
+                                                        )}
+                                                        <span className="dash-teacher-assigned">
+                                                            {teacher.classes.length
+                                                                ? `${text.teachersAssigned}: ${teacher.classes.join(", ")}`
+                                                                : text.teachersNone}
+                                                        </span>
+                                                    </div>
+                                                    <input
+                                                        type="text"
+                                                        className="dash-teacher-input"
+                                                        aria-label={`${text.classLabel} · ${teacher.username}`}
+                                                        placeholder={
+                                                            text.teachersClassPh
+                                                        }
+                                                        value={
+                                                            teacherDrafts[
+                                                                teacher.id
+                                                            ] || ""
+                                                        }
+                                                        onChange={(e) =>
+                                                            setTeacherDrafts(
+                                                                (prev) => ({
+                                                                    ...prev,
+                                                                    [teacher.id]:
+                                                                        e.target
+                                                                            .value,
+                                                                })
+                                                            )
+                                                        }
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        className="btn-chip"
+                                                        disabled={
+                                                            busyTeacher ===
+                                                            teacher.id
+                                                        }
+                                                        onClick={() =>
+                                                            saveTeacherClasses(
+                                                                teacher
+                                                            )
+                                                        }
+                                                    >
+                                                        {busyTeacher ===
+                                                        teacher.id
+                                                            ? text.teachersSaving
+                                                            : text.teachersSave}
+                                                    </button>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </section>
+                        )}
                     </div>
                 </>
             )}

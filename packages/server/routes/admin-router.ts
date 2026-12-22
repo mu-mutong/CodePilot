@@ -5,13 +5,74 @@ import { AlertModel } from "../models/alert";
 import { ResponseModel } from "../models/response";
 import { IUser, UserModel } from "../models/user";
 import { getFrequentTopics } from "../services/frequent-topics";
+import {
+    isStaffRole,
+    normalizeClassList,
+    normalizeClassName,
+} from "../utils/accounts";
+import { resolveScopeClasses, scopeCacheKey } from "../utils/class-scope";
 import { normalizeDateRange } from "../utils/frequent-topics";
-import { requireAdmin, verifyUser } from "../utils/strategy";
+import { requireStaff, verifyUser } from "../utils/strategy";
 
 export const adminRouter = express.Router();
 
-// 管理端所有接口统一要求管理员身份，避免漏写检查
-adminRouter.use(verifyUser, requireAdmin);
+// 教学端接口统一要求登录且为管理员或教师；教师的数据范围在具体接口里按班级收窄
+adminRouter.use(verifyUser, requireStaff);
+
+interface ClassScope {
+    /** null = 全校（仅管理员且未指定班级） */
+    classes: string[] | null;
+    /** null = 不按学生过滤；数组 = 只统计这些学生 */
+    userIds: string[] | null;
+}
+
+const resolveScope = async (
+    user: IUser,
+    requestedClass: unknown
+): Promise<{ ok: true; scope: ClassScope } | { ok: false }> => {
+    const decision = resolveScopeClasses(
+        user.role,
+        (user as any).classes,
+        requestedClass
+    );
+    if (!decision.ok) return { ok: false };
+
+    if (decision.classes === null) {
+        return { ok: true, scope: { classes: null, userIds: null } };
+    }
+    if (decision.classes.length === 0) {
+        return { ok: true, scope: { classes: [], userIds: [] } };
+    }
+
+    const users = await UserModel.find({
+        className: { $in: decision.classes },
+    })
+        .select("_id")
+        .lean()
+        .exec();
+    return {
+        ok: true,
+        scope: {
+            classes: decision.classes,
+            userIds: users.map((u: any) => String(u._id)),
+        },
+    };
+};
+
+const scopeUserFilter = (scope: ClassScope): any =>
+    scope.userIds === null ? {} : { userId: { $in: scope.userIds } };
+
+const classForbidden = (res: any) =>
+    res.status(403).json({
+        success: false,
+        name: "Forbidden",
+        message: "Class access required",
+    });
+
+const cleanQuestion = (value: unknown, maxLength: number = 240): string => {
+    if (typeof value !== "string") return "";
+    return value.replace(/\s+/g, " ").trim().slice(0, maxLength);
+};
 
 adminRouter.post("/update-user-role", async (req, res, next) => {
     const user = req.user as IUser;
@@ -21,7 +82,7 @@ adminRouter.post("/update-user-role", async (req, res, next) => {
 
         if (
             typeof userId !== "string" ||
-            !["admin", "user", "student"].includes(role)
+            !["admin", "user", "student", "teacher"].includes(role)
         ) {
             res.status(400).json({
                 success: false,
@@ -148,31 +209,45 @@ adminRouter.get(
 adminRouter.get("/response-count", async (req, res, next) => {
     const user = req.user as IUser;
 
-    if (user.role === "admin") {
-        const countJustRating = await ResponseModel.countDocuments({
-            feedback: { $ne: {} },
-            "feedback.rating": { $ne: null },
-        });
-
-        const countWithReason = await ResponseModel.countDocuments({
-            feedback: { $ne: {} },
-            "feedback.rating": { $ne: null },
-            "feedback.reason": { $ne: "" },
-        });
-
-        const totalCount = await ResponseModel.countDocuments({});
-
-        if (totalCount) {
-            res.json({
-                countJustRating,
-                countWithReason,
-                totalCount,
-                success: true,
-            });
-        }
-    } else {
+    if (!isStaffRole(user.role)) {
         res.status(401).json({
             message: "unauthorized access to /admin/response-count",
+            success: false,
+        });
+        return;
+    }
+
+    try {
+        const resolved = await resolveScope(user, req.query.class);
+        if (!resolved.ok) return classForbidden(res);
+
+        const base = scopeUserFilter(resolved.scope);
+        const [countJustRating, countWithReason, totalCount] =
+            await Promise.all([
+                ResponseModel.countDocuments({
+                    ...base,
+                    feedback: { $ne: {} },
+                    "feedback.rating": { $ne: null },
+                }),
+                ResponseModel.countDocuments({
+                    ...base,
+                    feedback: { $ne: {} },
+                    "feedback.rating": { $ne: null },
+                    "feedback.reason": { $ne: "" },
+                }),
+                ResponseModel.countDocuments(base),
+            ]);
+
+        res.json({
+            countJustRating,
+            countWithReason,
+            totalCount,
+            success: true,
+        });
+    } catch (error: any) {
+        console.error("response count failed:", error?.message || error);
+        res.status(500).json({
+            message: "response count failed",
             success: false,
         });
     }
@@ -350,8 +425,23 @@ adminRouter.get(
 adminRouter.get("/type-count-histogram", async (req, res, next) => {
     const user = req.user as IUser;
 
-    if (user.role === "admin") {
-        const histogram = await ResponseModel.aggregate([
+    if (!isStaffRole(user.role)) {
+        res.status(401).json({
+            message: "unauthorized access to /admin/type-count-histogram",
+            success: false,
+        });
+        return;
+    }
+
+    try {
+        const resolved = await resolveScope(user, req.query.class);
+        if (!resolved.ok) return classForbidden(res);
+
+        const pipeline: any[] = [];
+        if (resolved.scope.userIds !== null) {
+            pipeline.push({ $match: { userId: { $in: resolved.scope.userIds } } });
+        }
+        pipeline.push(
             {
                 $group: {
                     _id: "$type",
@@ -362,18 +452,18 @@ adminRouter.get("/type-count-histogram", async (req, res, next) => {
                 $sort: {
                     _id: 1,
                 },
-            },
-        ]);
+            }
+        );
 
-        if (histogram) {
-            res.json({
-                histogram,
-                success: true,
-            });
-        }
-    } else {
-        res.status(401).json({
-            message: "unauthorized access to /admin/type-count-histogram",
+        const histogram = await ResponseModel.aggregate(pipeline);
+        res.json({
+            histogram,
+            success: true,
+        });
+    } catch (error: any) {
+        console.error("type histogram failed:", error?.message || error);
+        res.status(500).json({
+            message: "type histogram failed",
             success: false,
         });
     }
@@ -1009,22 +1099,44 @@ adminRouter.get(
     async (req, res, next) => {
         const user = req.user as IUser;
 
-        if (user.role === "admin") {
-            /* 按 userId 聚合每种回答类型的数量，不再依赖 user.responses */
+        if (!isStaffRole(user.role)) {
+            res.status(401).json({
+                message: "unauthorized access to /admin/get-student-usage-data",
+                success: false,
+            });
+            return;
+        }
+
+        try {
+            const resolved = await resolveScope(user, req.query.class);
+            if (!resolved.ok) return classForbidden(res);
+
+            /* 管理员看全校（可选指定班级）；教师只看自己班级的学生 */
+            const userQuery: any =
+                resolved.scope.classes === null
+                    ? {}
+                    : { className: { $in: resolved.scope.classes } };
+
+            const pipeline: any[] = [];
+            if (resolved.scope.userIds !== null) {
+                pipeline.push({
+                    $match: { userId: { $in: resolved.scope.userIds } },
+                });
+            }
+            pipeline.push({
+                $group: {
+                    _id: "$userId",
+                    types: { $push: "$type" },
+                    count: { $sum: 1 },
+                },
+            });
+
             const [users, grouped] = await Promise.all([
-                UserModel.find({})
-                    .select("username firstName lastName")
+                UserModel.find(userQuery)
+                    .select("username firstName lastName className")
                     .lean()
                     .exec(),
-                ResponseModel.aggregate([
-                    {
-                        $group: {
-                            _id: "$userId",
-                            types: { $push: "$type" },
-                            count: { $sum: 1 },
-                        },
-                    },
-                ]),
+                ResponseModel.aggregate(pipeline),
             ]);
 
             const byUser = new Map<string, any>(
@@ -1041,6 +1153,7 @@ adminRouter.get(
                     firstName: u.firstName,
                     lastName: u.lastName,
                     username: u.username,
+                    className: u.className || "",
                     responses: r,
                     count: g?.count || 0,
                 };
@@ -1053,9 +1166,10 @@ adminRouter.get(
                 responses,
                 success: true,
             });
-        } else {
-            res.status(401).json({
-                message: "unauthorized access to /admin/get-student-usage-data",
+        } catch (error: any) {
+            console.error("student usage failed:", error?.message || error);
+            res.status(500).json({
+                message: "student usage failed",
                 success: false,
             });
         }
@@ -1067,7 +1181,7 @@ adminRouter.get(
 adminRouter.get("/frequent-topics", async (req, res, next) => {
     const user = req.user as IUser;
 
-    if (user.role !== "admin") {
+    if (!isStaffRole(user.role)) {
         res.status(403).json({
             message: "unauthorized access to /admin/frequent-topics",
             success: false,
@@ -1088,6 +1202,9 @@ adminRouter.get("/frequent-topics", async (req, res, next) => {
         return;
     }
 
+    const resolved = await resolveScope(user, req.query.class);
+    if (!resolved.ok) return classForbidden(res);
+
     const lang = req.query.lang === "en" ? "en" : "zh";
     const refresh =
         req.query.refresh === "1" || req.query.refresh === "true";
@@ -1097,8 +1214,14 @@ adminRouter.get("/frequent-topics", async (req, res, next) => {
             range: rangeResult.range,
             lang,
             refresh,
+            userIds: resolved.scope.userIds,
+            scopeKey: scopeCacheKey(resolved.scope.classes),
         });
-        res.json({ success: true, ...payload });
+        res.json({
+            success: true,
+            class: resolved.scope.classes ? resolved.scope.classes[0] || "" : "",
+            ...payload,
+        });
     } catch (error: any) {
         console.error("frequent topics failed:", error?.message || error);
         res.status(502).json({
@@ -1113,7 +1236,7 @@ adminRouter.get("/frequent-topics", async (req, res, next) => {
 adminRouter.get("/alerts", async (req, res) => {
     const user = req.user as IUser;
 
-    if (user.role !== "admin") {
+    if (!isStaffRole(user.role)) {
         res.status(403).json({
             message: "unauthorized access to /admin/alerts",
             success: false,
@@ -1122,6 +1245,9 @@ adminRouter.get("/alerts", async (req, res) => {
     }
 
     try {
+        const resolved = await resolveScope(user, req.query.class);
+        if (!resolved.ok) return classForbidden(res);
+
         const handled =
             req.query.handled === undefined
                 ? undefined
@@ -1131,13 +1257,18 @@ adminRouter.get("/alerts", async (req, res) => {
             200
         );
 
-        const filter: any = {};
+        const scopeFilter = scopeUserFilter(resolved.scope);
+        const filter: any = { ...scopeFilter };
         if (handled !== undefined) filter.handled = handled;
 
         const [alerts, pending, high] = await Promise.all([
             AlertModel.find(filter).sort({ time: -1 }).limit(limit).lean(),
-            AlertModel.countDocuments({ handled: false }),
-            AlertModel.countDocuments({ handled: false, level: "high" }),
+            AlertModel.countDocuments({ ...scopeFilter, handled: false }),
+            AlertModel.countDocuments({
+                ...scopeFilter,
+                handled: false,
+                level: "high",
+            }),
         ]);
 
         res.json({
@@ -1172,7 +1303,7 @@ adminRouter.get("/alerts", async (req, res) => {
 adminRouter.post("/alerts/:id/handle", async (req, res) => {
     const user = req.user as IUser;
 
-    if (user.role !== "admin") {
+    if (!isStaffRole(user.role)) {
         res.status(403).json({
             message: "unauthorized access to /admin/alerts/:id/handle",
             success: false,
@@ -1181,6 +1312,27 @@ adminRouter.post("/alerts/:id/handle", async (req, res) => {
     }
 
     try {
+        const resolved = await resolveScope(user, undefined);
+        if (!resolved.ok) return classForbidden(res);
+
+        if (resolved.scope.userIds !== null) {
+            const existing = await AlertModel.findById(req.params.id)
+                .select("userId")
+                .lean();
+            if (!existing) {
+                res.status(404).json({
+                    success: false,
+                    message: "alert not found",
+                });
+                return;
+            }
+            if (
+                !resolved.scope.userIds.includes(String((existing as any).userId))
+            ) {
+                return classForbidden(res);
+            }
+        }
+
         const alert = await AlertModel.findByIdAndUpdate(
             req.params.id,
             {
@@ -1212,5 +1364,266 @@ adminRouter.post("/alerts/:id/handle", async (req, res) => {
     } catch (error: any) {
         console.error("handle alert failed:", error?.message || error);
         res.status(500).json({ success: false, message: "handle alert failed" });
+    }
+});
+
+/* 看板班级下拉：管理员拿到全部学生班级；教师只拿到自己被分配的班级 */
+adminRouter.get("/classes", async (req, res) => {
+    const user = req.user as IUser;
+
+    if (!isStaffRole(user.role)) {
+        res.status(403).json({
+            success: false,
+            message: "unauthorized access to /admin/classes",
+        });
+        return;
+    }
+
+    try {
+        if (user.role === "teacher") {
+            res.json({
+                success: true,
+                classes: normalizeClassList((user as any).classes),
+                scope: "assigned",
+            });
+            return;
+        }
+
+        const rows = await UserModel.distinct("className", {
+            className: { $ne: "" },
+        });
+        const classes = normalizeClassList(rows).sort((a, b) =>
+            a.localeCompare(b)
+        );
+        res.json({ success: true, classes, scope: "all" });
+    } catch (error: any) {
+        console.error("load classes failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "load classes failed" });
+    }
+});
+
+/* 管理员：教师账号列表（含已分配班级）与可选班级 */
+adminRouter.get("/teachers", async (req, res) => {
+    const user = req.user as IUser;
+
+    if (user.role !== "admin") {
+        res.status(403).json({
+            success: false,
+            message: "unauthorized access to /admin/teachers",
+        });
+        return;
+    }
+
+    try {
+        const [teachers, classRows] = await Promise.all([
+            UserModel.find({ role: "teacher" })
+                .select("username firstName lastName classes")
+                .sort({ username: 1 })
+                .lean()
+                .exec(),
+            UserModel.distinct("className", { className: { $ne: "" } }),
+        ]);
+
+        res.json({
+            success: true,
+            teachers: teachers.map((t: any) => ({
+                id: String(t._id),
+                username: t.username,
+                firstName: t.firstName || "",
+                lastName: t.lastName || "",
+                classes: normalizeClassList(t.classes),
+            })),
+            classes: normalizeClassList(classRows).sort((a, b) =>
+                a.localeCompare(b)
+            ),
+        });
+    } catch (error: any) {
+        console.error("load teachers failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "load teachers failed" });
+    }
+});
+
+/* 管理员给教师账号分配班级（整表覆盖，去重、限量） */
+adminRouter.post("/update-user-classes", async (req, res) => {
+    const user = req.user as IUser;
+
+    if (user.role !== "admin") {
+        res.status(403).json({
+            success: false,
+            message: "unauthorized access to /admin/update-user-classes",
+        });
+        return;
+    }
+
+    const { userId, classes } = req.body || {};
+    if (typeof userId !== "string" || !Array.isArray(classes)) {
+        res.status(400).json({
+            success: false,
+            message: "invalid userId or classes",
+        });
+        return;
+    }
+
+    try {
+        const target = await UserModel.findById(userId).exec();
+        if (!target) {
+            res.status(404).json({
+                success: false,
+                name: "UserNotFoundError",
+                message: "User not found",
+            });
+            return;
+        }
+        if (target.role !== "teacher") {
+            res.status(400).json({
+                success: false,
+                message: "only teacher accounts can be assigned classes",
+            });
+            return;
+        }
+
+        const clean = normalizeClassList(classes);
+        target.classes = clean;
+        await target.save();
+
+        res.json({
+            success: true,
+            user: {
+                id: String(target._id),
+                username: target.username,
+                firstName: target.firstName,
+                lastName: target.lastName,
+                role: target.role,
+                classes: clean,
+            },
+        });
+    } catch (error: any) {
+        console.error("update classes failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "update classes failed" });
+    }
+});
+
+/* 看板「高分 / 低分回答」：区间 + 班级范围内按学生评分挑出高分（4–5 星）与低分（1–2 星）
+   回答；卡片只取前 3 条，full=1 返回全部（最多各 300 条）用于导出。 */
+adminRouter.get("/feedback-highlights", async (req, res) => {
+    const user = req.user as IUser;
+
+    if (!isStaffRole(user.role)) {
+        res.status(403).json({
+            success: false,
+            message: "unauthorized access to /admin/feedback-highlights",
+        });
+        return;
+    }
+
+    const rangeResult = normalizeDateRange({
+        from: req.query.from,
+        to: req.query.to,
+    });
+    if (!rangeResult.ok) {
+        res.status(400).json({ success: false, message: rangeResult.error });
+        return;
+    }
+
+    const resolved = await resolveScope(user, req.query.class);
+    if (!resolved.ok) return classForbidden(res);
+
+    const full = req.query.full === "1" || req.query.full === "true";
+    const limit = full ? 300 : 3;
+
+    try {
+        const baseFilter: any = {
+            time: {
+                $gte: rangeResult.range.fromDate,
+                $lte: rangeResult.range.toDate,
+            },
+            ...scopeUserFilter(resolved.scope),
+        };
+
+        const [highDocs, lowDocs, highTotal, lowTotal, ratedTotal] =
+            await Promise.all([
+                ResponseModel.find({
+                    ...baseFilter,
+                    "feedback.rating": { $gte: 4 },
+                })
+                    .sort({ "feedback.rating": -1, "feedback.time": -1 })
+                    .limit(limit)
+                    .lean()
+                    .exec(),
+                ResponseModel.find({
+                    ...baseFilter,
+                    "feedback.rating": { $gte: 1, $lte: 2 },
+                })
+                    .sort({ "feedback.rating": 1, "feedback.time": -1 })
+                    .limit(limit)
+                    .lean()
+                    .exec(),
+                ResponseModel.countDocuments({
+                    ...baseFilter,
+                    "feedback.rating": { $gte: 4 },
+                }),
+                ResponseModel.countDocuments({
+                    ...baseFilter,
+                    "feedback.rating": { $gte: 1, $lte: 2 },
+                }),
+                ResponseModel.countDocuments({
+                    ...baseFilter,
+                    "feedback.rating": { $gte: 1 },
+                }),
+            ]);
+
+        const docs = [...highDocs, ...lowDocs];
+        const ids = Array.from(
+            new Set(
+                docs
+                    .map((d: any) => String(d.userId || ""))
+                    .filter((id) => mongoose.Types.ObjectId.isValid(id))
+            )
+        );
+        const users = await UserModel.find({ _id: { $in: ids } })
+            .select("username firstName lastName className")
+            .lean()
+            .exec();
+        const byId = new Map<string, any>(
+            users.map((u: any) => [String(u._id), u])
+        );
+
+        const shape = (doc: any) => {
+            const u = byId.get(String(doc.userId || ""));
+            return {
+                id: String(doc._id),
+                time: doc.time,
+                type: doc.type,
+                rating: Number(doc.feedback?.rating) || 0,
+                reason:
+                    typeof doc.feedback?.reason === "string"
+                        ? doc.feedback.reason.slice(0, 300)
+                        : "",
+                question: cleanQuestion(doc.data?.question),
+                username: u?.username || "",
+                firstName: u?.firstName || "",
+                lastName: u?.lastName || "",
+                className: u?.className || "",
+            };
+        };
+
+        res.json({
+            success: true,
+            range: { from: rangeResult.range.from, to: rangeResult.range.to },
+            class: resolved.scope.classes ? resolved.scope.classes[0] || "" : "",
+            high: highDocs.map(shape),
+            low: lowDocs.map(shape),
+            counts: {
+                high: highTotal,
+                low: lowTotal,
+                rated: ratedTotal,
+            },
+        });
+    } catch (error: any) {
+        console.error("feedback highlights failed:", error?.message || error);
+        res.status(500).json({
+            success: false,
+            message: "feedback highlights failed",
+        });
     }
 });

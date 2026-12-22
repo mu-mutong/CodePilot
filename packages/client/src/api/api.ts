@@ -7,12 +7,16 @@ export const authRefresh = () =>
         headers: { "Content-Type": "application/json" },
     });
 
-export const authLogin = (username: string, password: string) =>
+export const authLogin = (
+    username: string,
+    password: string,
+    role?: "student" | "teacher"
+) =>
     fetch(env.API_URL + "/api/auth/login", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, role }),
     });
 
 export const authLogout = (token: string | null | undefined) =>
@@ -28,7 +32,11 @@ export const authSignup = (
     username: string,
     password: string,
     firstName: string,
-    lastName: string
+    lastName: string,
+    options?: {
+        role?: "student" | "teacher";
+        className?: string;
+    }
 ) =>
     fetch(env.API_URL + "/api/auth/signup", {
         method: "POST",
@@ -39,6 +47,8 @@ export const authSignup = (
             lastName,
             username,
             password,
+            role: options?.role,
+            className: options?.className || "",
         }),
     });
 

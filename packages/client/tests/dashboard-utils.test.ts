@@ -6,6 +6,7 @@ import {
     summarizeTypes,
     toCsv,
     buildDashboardCsv,
+    buildHighlightsCsv,
     defaultTopicRange,
     topicPresetRange,
     detectTopicPreset,
@@ -50,7 +51,7 @@ test("toCsv 处理逗号、引号和换行", () => {
     assert.ok(csv.includes('"换\n行",'));
 });
 
-test("buildDashboardCsv 包含汇总、类型、评分、学生和预警各段", () => {
+test("buildDashboardCsv 包含汇总、类型、学生和预警各段，学生行带班级", () => {
     const csv = buildDashboardCsv({
         totalCount: 60,
         ratedCount: 12,
@@ -59,6 +60,7 @@ test("buildDashboardCsv 包含汇总、类型、评分、学生和预警各段",
                 username: "s1",
                 firstName: "小明",
                 lastName: "",
+                className: "2023 级 1 班",
                 count: 30,
                 responses: { "ask-question-v2": 30 },
             },
@@ -68,7 +70,6 @@ test("buildDashboardCsv 包含汇总、类型、评分、学生和预警各段",
             { _id: "ask-question-v2", count: 40 },
             { _id: "explain-code-v2", count: 20 },
         ],
-        ratingAverage: [{ _id: "ask-question-v2", average: 4.25 }],
         alerts: [
             {
                 id: "a1",
@@ -89,8 +90,12 @@ test("buildDashboardCsv 包含汇总、类型、评分、学生和预警各段",
     assert.ok(csv.includes("type,ask,,40,"));
     assert.ok(csv.includes("type,read,,20,"));
     assert.ok(csv.includes("typeDetail,ask-question-v2,,40,ask"));
-    assert.ok(csv.includes("rating,ask-question-v2,,4.25,"));
-    assert.ok(csv.includes('student,s1,小明,30,ask-question-v2:30'));
+    assert.ok(!csv.includes("rating,"));
+    assert.ok(
+        csv.includes(
+            "student,s1,小明,30,class:2023 级 1 班 | ask-question-v2:30"
+        )
+    );
     assert.ok(csv.includes('" |  | 测试问题,带逗号 |  | pending"'));
     assert.ok(csv.includes("alert,心理,s1,high,"));
 });
@@ -122,4 +127,64 @@ test("看板高频提问的时间范围默认每周，可切每月或自选", ()
     assert.equal(topicBarWidth(5, 5), "100%");
     assert.equal(topicBarWidth(1, 50), "6%");
     assert.equal(topicBarWidth(2, 4), "50%");
+});
+
+test("buildHighlightsCsv 按高分组与低分组导出，包含评分、评价与班级", () => {
+    const csv = buildHighlightsCsv({
+        from: "2026-12-15",
+        to: "2026-12-22",
+        className: "2023 级 1 班",
+        counts: { high: 5, low: 2, rated: 9 },
+        high: [
+            {
+                id: "h1",
+                rating: 5,
+                type: "ask-question-v2",
+                question: "return 0 有什么用？",
+                reason: "讲得很清楚, 例子好",
+                username: "lin",
+                firstName: "林",
+                lastName: "同学",
+                className: "2023 级 1 班",
+                time: "2026-12-20T08:00:00.000Z",
+            },
+        ],
+        low: [
+            {
+                id: "l1",
+                rating: 1,
+                type: "help-fix-code-v2",
+                question: "为什么数组越界？",
+                reason: "",
+                username: "chen",
+                className: "2023 级 1 班",
+            },
+        ],
+    });
+
+    const lines = csv.trim().split("\r\n");
+    assert.ok(csv.startsWith("\uFEFF"));
+    assert.equal(
+        lines[0],
+        "group,rating,type,question,comment,username,name,class,time"
+    );
+    assert.ok(
+        lines[1].startsWith("high,5,ask-question-v2,return 0 有什么用？,")
+    );
+    assert.ok(lines[1].includes('"讲得很清楚, 例子好"'));
+    assert.ok(lines[1].includes("lin,林 同学,2023 级 1 班"));
+    assert.ok(
+        lines[2].startsWith("low,1,help-fix-code-v2,为什么数组越界？,,")
+    );
+    assert.ok(lines[2].includes("chen,,2023 级 1 班,"));
+});
+
+test("buildHighlightsCsv 只有表头时也能正常导出", () => {
+    const csv = buildHighlightsCsv({ high: [], low: [] });
+    const lines = csv.trim().split("\r\n");
+    assert.equal(lines.length, 1);
+    assert.equal(
+        lines[0],
+        "group,rating,type,question,comment,username,name,class,time"
+    );
 });

@@ -69,6 +69,34 @@ async function migrate() {
 
     await ResponseModel.createIndexes();
 
+    /* 账号区分学生 / 教师后：旧学生账号的 lastName 里存的是班级备注，
+       这里把它回填到 className，供看板按班级筛选；已有 className 的不动。 */
+    const legacyStudents = await mongoose.connection
+        .collection("users")
+        .find({
+            role: { $in: ["student", "user"] },
+            lastName: { $type: "string", $ne: "" },
+            $or: [
+                { className: { $exists: false } },
+                { className: null },
+                { className: "" },
+            ],
+        })
+        .toArray();
+
+    let classBackfilled = 0;
+    for (const u of legacyStudents) {
+        const className = String((u as any).lastName || "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 50);
+        if (!className) continue;
+        const res = await mongoose.connection
+            .collection("users")
+            .updateOne({ _id: (u as any)._id }, { $set: { className } });
+        classBackfilled += res.modifiedCount;
+    }
+
     console.log(
         JSON.stringify(
             {
@@ -77,6 +105,7 @@ async function migrate() {
                 alreadyOwned,
                 orphansLeft: orphans,
                 usersCleaned: unsetResult.modifiedCount,
+                classBackfilled,
             },
             null,
             2

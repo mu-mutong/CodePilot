@@ -7,17 +7,33 @@ export interface TypeCount {
     count: number;
 }
 
-export interface RatingAverage {
-    _id: string;
-    average: number | null;
-}
-
 export interface UsageRow {
     username: string;
     firstName?: string;
     lastName?: string;
+    className?: string;
     count: number;
     responses?: Record<string, number>;
+}
+
+/** 看板「高分 / 低分回答」条目 */
+export interface HighlightItem {
+    id: string;
+    time?: string;
+    type?: string;
+    rating: number;
+    reason?: string;
+    question?: string;
+    username?: string;
+    firstName?: string;
+    lastName?: string;
+    className?: string;
+}
+
+export interface HighlightCounts {
+    high: number;
+    low: number;
+    rated: number;
 }
 
 export interface AlertRow {
@@ -155,7 +171,6 @@ export const buildDashboardCsv = (data: {
     ratedCount: number;
     students: UsageRow[];
     typeHistogram: TypeCount[];
-    ratingAverage: RatingAverage[];
     alerts: AlertRow[];
     pendingAlerts: number;
     highAlerts: number;
@@ -189,18 +204,6 @@ export const buildDashboardCsv = (data: {
         rows.push(["typeDetail", row.type, "", row.count, row.bucket]);
     });
 
-    (data.ratingAverage || []).forEach((row) => {
-        rows.push([
-            "rating",
-            row._id,
-            "",
-            row.average === null || row.average === undefined
-                ? ""
-                : Number(row.average).toFixed(2),
-            "",
-        ]);
-    });
-
     (data.students || []).forEach((student) => {
         const name = `${student.firstName || ""} ${student.lastName || ""}`.trim();
         const types = Object.entries(student.responses || {})
@@ -211,7 +214,9 @@ export const buildDashboardCsv = (data: {
             student.username || "",
             name,
             Number(student.count) || 0,
-            types,
+            [student.className ? `class:${student.className}` : "", types]
+                .filter(Boolean)
+                .join(" | "),
         ]);
     });
 
@@ -230,6 +235,50 @@ export const buildDashboardCsv = (data: {
             ].join(" | "),
         ]);
     });
+
+    return toCsv(rows);
+};
+
+/** 高分 / 低分回答导出：按分组列出评分、类型、问题、评价、学生与班级 */
+export const buildHighlightsCsv = (data: {
+    high: HighlightItem[];
+    low: HighlightItem[];
+    counts?: HighlightCounts;
+    from?: string;
+    to?: string;
+    className?: string;
+}): string => {
+    const rows: unknown[][] = [
+        [
+            "group",
+            "rating",
+            "type",
+            "question",
+            "comment",
+            "username",
+            "name",
+            "class",
+            "time",
+        ],
+    ];
+
+    const push = (group: string, item: HighlightItem) => {
+        const name = `${item.firstName || ""} ${item.lastName || ""}`.trim();
+        rows.push([
+            group,
+            Number(item.rating) || 0,
+            item.type || "",
+            item.question || "",
+            item.reason || "",
+            item.username || "",
+            name,
+            item.className || "",
+            item.time || "",
+        ]);
+    };
+
+    (data.high || []).forEach((item) => push("high", item));
+    (data.low || []).forEach((item) => push("low", item));
 
     return toCsv(rows);
 };

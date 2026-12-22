@@ -26,8 +26,17 @@
 - 代码卡片、伪代码卡片、提问时的代码都支持一键**复制**；代码理解 / 错误诊断里的「用法小样例」可以直接**填入编辑器**
 - 代码编辑使用按需加载的轻量 **CodeMirror**（C 语法高亮、行号、括号匹配），首屏不加载编辑器包
 - 历史记录支持**关键词搜索**（问题、回答、代码、逐行说明都能命中）、**加载更早的记录**（游标分页）、每轮**导出 Markdown**、每轮**删除**（连同该轮追问）
-- 管理员登录后右上角进入**教学看板**（`/dashboard`）：活跃用户、回答类型分布、评分汇总、**高频提问知识点**（默认最近 7 天，可切每月或自选起止日期；AI 清洗学生提问后提炼知识点，通常 3 个左右、随数据浮动，不展示原提问）、敏感提问预警处理与 CSV 导出
+- 管理员或教师登录后右上角进入**教学看板**（`/dashboard`）：活跃用户、回答类型分布、**高分与低分回答**（4–5 星与 1–2 星各展示最多 3 条，可按时间范围与班级筛选、一键导出全部）、**高频提问知识点**（默认最近 7 天，可切每月或自选起止日期，也可按班级筛选；AI 清洗学生提问后提炼知识点，通常 3 个左右、随数据浮动，不展示原提问）、敏感提问预警处理与 CSV 导出；管理员还可在看板底部「教师与班级」里给教师账号分配任课班级
+- 右上角有**退出登录**：清掉本地登录态、断开 socket 并回到登录页，服务端同时注销该设备的刷新令牌
 - 键盘可达（Enter / 空格可展开轮次、切换入口、填写推荐追问，星级评分是按钮）并做了移动端响应式适配
+
+### 账号与角色（学生 / 教师 / 管理员）
+
+- 登录 / 注册页顶部可切换**学生**或**教师**入口；入口与账号角色不匹配时不会登录成功，会提示切到正确的入口（`RoleMismatch`），且校验放在密码通过之后，避免向猜密码的人暴露角色
+- 学生注册需填写**班级**（如「2023 级 1 班」，必填，最多 50 字）；教师注册不填班级，初始没有任课班级，由管理员在看板「教师与班级」卡片里分配（可分配多个，逗号 / 分号 / 换行分隔，最多 20 个）
+- 看板数据按角色收窄：管理员默认看全校，可切换某个班级；教师只能看到自己被分配班级的学生数据（活跃用户、类型分布、高分/低分回答、高频提问知识点、敏感预警），请求未分配的班级会被直接拒绝（403）
+- 管理员账号不开放自助注册（注册接口只接受 `student` / `teacher`）：先注册一个学生或教师账号，再在库里把它的 `role` 改成 `admin`（或由已有管理员调用 `POST /api/admin/update-user-role` 提升）
+- 老的 `user` 角色继续可用：登录时视为学生入口，看板统计里按学生口径处理
 
 ### 界面语言（中文 / English）
 
@@ -108,7 +117,7 @@ Socket.IO handler（Express）
 | 后端 | Express + Socket.IO + TypeScript |
 | 数据库 | MongoDB（Mongoose） |
 | 大模型 | OpenAI Node SDK，`baseURL` 指向 DeepSeek，模型 `deepseek-chat` |
-| 数据看板 | 管理员 `/dashboard`：活跃用户、类型分布、评分汇总、高频提问知识点（DeepSeek 清洗提炼，10 分钟缓存）、预警处理、CSV 导出 |
+| 数据看板 | 管理员 / 教师 `/dashboard`：活跃用户、类型分布、高分与低分回答（按时间/班级筛选、可导出）、高频提问知识点（DeepSeek 清洗提炼，10 分钟缓存）、预警处理、CSV 导出、教师班级分配 |
 | 代码格式化 | clang-format（不可用时自动降级） |
 | 代码编辑器 | CodeMirror 6（按需加载，C 语法高亮 / 行号） |
 | 测试 | Node 内置 `node:test` + ts-node（不依赖额外测试框架） |
@@ -120,13 +129,14 @@ CodePilot/
 ├── packages/
 │   ├── client/
 │   │   └── src/
-│   │       ├── components/codepilot-assistant.tsx   # 三入口主界面
-│   │       ├── components/admin-dashboard.tsx       # 教学看板（含高频提问知识点）
+│   │       ├── components/codepilot-assistant.tsx   # 三入口主界面（导航含看板入口与退出登录）
+│   │       ├── components/navigation.tsx            # 布局页导航（看板入口、退出登录）
+│   │       ├── components/admin-dashboard.tsx       # 教学看板（高分/低分回答、高频提问、教师班级）
 │   │       ├── components/dashboard-utils.ts        # 看板纯数据整理、CSV 与日期范围工具
 │   │       ├── components/lang-switch.tsx           # 中英文切换
 │   │       ├── i18n/{dictionary.ts,index.tsx}       # 双语字典与语言 Context
-│   │       ├── routes/login-page.tsx                # 登录 / 注册
-│   │       ├── routes/dashboard-page.tsx            # /dashboard 页面（仅管理员）
+│   │       ├── routes/login-page.tsx                # 登录 / 注册（学生 / 教师入口）
+│   │       ├── routes/dashboard-page.tsx            # /dashboard 页面（管理员与教师）
 │   │       ├── styles/codepilot.css                 # 界面样式
 │   │       └── api/api.ts                           # REST + socket 封装
 │   └── server/
@@ -135,6 +145,8 @@ CodePilot/
 │       ├── sockets/question-guard.ts                # 提问分类：课程内 / 跑题 / 敏感 + 留痕
 │       ├── services/frequent-topics.ts              # 高频提问清洗、DeepSeek 提炼与缓存
 │       ├── utils/frequent-topics.ts                 # 日期范围、提问清洗与结果解析（纯函数）
+│       ├── utils/accounts.ts                        # 角色、班级字段与登录入口校验（纯函数）
+│       ├── utils/class-scope.ts                     # 看板班级范围解析与缓存键（纯函数）
 │       ├── codex-prompts/                           # 提示词与解析器
 │       │   ├── ask-question-prompt.ts
 │       │   ├── explain-code-prompt.ts
@@ -218,33 +230,49 @@ cd packages/client && ../../node_modules/.bin/vite --port 3000          # 前端
 
 > **端口是字符串拼接，不是加法**：代码里写的是 `PORT_PREFIX + NODE_APP_INSTANCE`，默认 `"3000" + "1"` 得到 `30001`。把 `NODE_APP_INSTANCE` 改成 `2` 会得到 `30002`，而不是 3001。
 
-**从旧版本升级**：响应记录现在带 `userId` 归属字段、历史查询走复合索引，升级后先执行一次迁移（可重复执行，只处理还没归属的旧记录）：
+**从旧版本升级**：响应记录现在带 `userId` 归属字段、历史查询走复合索引，账号表新增 `className`（学生班级）与 `classes`（教师任课班级）；升级后先执行一次迁移（可重复执行，只处理还没归属的旧记录）：
 
 ```bash
 cd packages/server
 npm run migrate
 ```
 
+迁移除了补 `userId` 与索引，还会把老版本里写在学生 `lastName` 上的班级备注回填到 `className`（输出里的 `classBackfilled` 是回填条数）；老账号的角色保持原值（`user` 按学生处理），需要教师账号时注册时选教师入口即可。
+
 **健康检查**：`curl http://localhost:30001/healthz` 返回 `{"status":"ok","db":"up"}` 才表示进程和 MongoDB 都正常；部署时可直接把这个地址配给探针。
 
 ### 建第一个账号
 
-账号需要先在库里存在，用注册接口自建（`firstName` 必填，用户名唯一）：
+账号需要先在库里存在，用注册接口自建（`firstName` 必填、用户名唯一；`role` 可选 `student` / `teacher`，缺省为 `student`）。学生必须带 `className`：
 
 ```bash
+# 学生账号
 curl -X POST http://localhost:30001/api/auth/signup \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"123456","firstName":"同学"}'
+  -d '{"username":"stu2023001","password":"StudentPass123","firstName":"小明","role":"student","className":"2023 级 1 班"}'
+
+# 教师账号（班级由管理员在看板里分配）
+curl -X POST http://localhost:30001/api/auth/signup \
+  -H "Content-Type: application/json" \
+  -d '{"username":"teacher1","password":"TeacherPass123","firstName":"王老师","role":"teacher"}'
 ```
 
-成功返回 `{"success":true,"token":"…","user":{…}}`；重复用户名会返回 `UserExistsError`。然后打开 <http://localhost:3000/login> 用这个账号登录。
+成功返回 `{"success":true,"token":"…","user":{…}}`；重复用户名返回 `SignupError`，学生缺班级返回 `ClassError`，`role` 不是 `student` / `teacher` 返回 `RoleError`。然后打开 <http://localhost:3000/login>，在对应入口登录。
+
+**管理员账号不开放注册**：先按上面建一个学生或教师账号，再在数据库里把它的 `role` 改成 `admin`：
+
+```bash
+mongosh "mongodb://localhost:27017/CodePilot" --eval 'db.users.updateOne({username:"你的用户名"},{$set:{role:"admin"}})'
+```
+
+之后也可以用已有管理员调用 `POST /api/admin/update-user-role`（`{userId, role}`）把账号提升为 `admin` 或改回 `student` / `teacher`。
 
 ### 跑通自检（四步）
 
 1. `curl -i http://localhost:30001` 能拿到响应（404 也算，说明端口在监听）→ 后端起来了
 2. 打开 `http://localhost:3000/login`，能用刚注册的账号登进去 → 前端 + 跨域配置正常
 3. 概念问答里随便问一句（例如"`printf` 里的 `%d` 是什么意思？"）→ 10 秒内出现正文、推荐追问、评分条
-4. 页面右上角能看到自己的名字 → 登录态与 socket 连接正常
+4. 页面右上角能看到自己的名字和「退出登录」按钮 → 登录态与 socket 连接正常
 
 ### 常见启动失败
 
@@ -382,15 +410,28 @@ curl -X POST http://localhost:30001/api/auth/signup \
 }
 ```
 
-- 教师端：`GET /api/admin/alerts?handled=false`（返回列表 + 待处理/高风险计数）、`POST /api/admin/alerts/:id/handle`；这些也可以在管理员看板 `/dashboard` 里直接查看和标记处理
+- 教师端：`GET /api/admin/alerts?handled=false`（返回列表 + 待处理/高风险计数）、`POST /api/admin/alerts/:id/handle`；这些也可以在管理员 / 教师看板 `/dashboard` 里直接查看和标记处理。教师只能看到并处理**自己班级学生**的预警，标记范围外的预警返回 403
 - 同一个学生 10 分钟内重复问同一句，只记一条；分类服务不可用时退回关键词判断，**不确定就按正常提问处理**，不误报
 
-**教学看板的高频提问知识点**：`GET /api/admin/frequent-topics?from=YYYY-MM-DD&to=YYYY-MM-DD&lang=zh|en&refresh=1`（仅管理员）：
+**看板的数据范围（管理员 / 教师）**：
 
-- `from` / `to` 为闭区间，按本地日期覆盖当天 00:00–23:59；缺省为最近 7 天，前端默认「每周」预设，也可切「每月」（最近 30 天）或自选起止日期（最长 366 天）
-- 服务端只取区间内的 `data.question` 与卡内追问 `followUps[].question`，清洗（去控制字符、去代码块、压缩空白、截断 120 字）、忽略无意义输入并按小写去重计数，最多送 120 条不同提问、500 条记录给模型
+- 所有看板接口都走 `verifyUser` + `requireStaff`（`admin` 或 `teacher`），再由 `resolveScope` 统一收窄：管理员不传 `class` 看全校，传了只看该班；教师不传 `class` 看自己全部任课班级（没有任课班级就没有数据），传了非自己班级返回 403
+- 收窄方式：先按 `className` 找到范围内的学生 `_id`，再用 `userId: {$in: …}` 过滤 `responses` 与 `alerts`
+- 配套接口：`GET /api/admin/classes`（管理员拿到全部学生班级，教师拿到自己的班级，供下拉框用）、`GET /api/admin/teachers`（仅管理员，列出教师账号及已分配班级）、`POST /api/admin/update-user-classes`（仅管理员，`{userId, classes}`，目标必须是教师账号，`classes` 可传数组或逗号 / 分号 / 换行分隔的字符串，去重后最多 20 个）
+
+**看板的高分与低分回答**：`GET /api/admin/feedback-highlights?from=YYYY-MM-DD&to=YYYY-MM-DD&class=<班级>&full=1`：
+
+- 取区间内主问题的 `feedback.rating`：高分 `rating >= 4` 按星级降序、时间降序；低分 `1 <= rating <= 2` 按星级升序、时间降序；未评分（`rating` 缺失或 0）不进入任何一组
+- 默认每组最多 3 条；`full=1` 时每组最多 300 条，供前端「导出全部」使用
+- 返回 `{ success, range, class, high[], low[], counts: { high, low, rated } }`，条目含 `{ id, time, type, rating, reason, question, username, firstName, lastName, className }`
+- 前端把高分与低分并排展示在「高分与低分回答」卡片里，与右侧「高频提问知识点」卡片并排等高；导出 CSV 表头为 `group,rating,type,question,comment,username,name,class,time`
+
+**教学看板的高频提问知识点**：`GET /api/admin/frequent-topics?from=YYYY-MM-DD&to=YYYY-MM-DD&lang=zh|en&class=<班级>&refresh=1`（管理员 / 教师）：
+
+- `from` / `to` 为闭区间，按本地日期覆盖当天 00:00–23:59；缺省为最近 7 天，前端默认「每周」预设，也可切「每月」（最近 30 天）或自选起止日期（最长 366 天）；`class` 与看板的班级下拉联动
+- 服务端只取区间内（且在班级范围内）的 `data.question` 与卡内追问 `followUps[].question`，清洗（去控制字符、去代码块、压缩空白、截断 120 字）、忽略无意义输入并按小写去重计数，最多送 120 条不同提问、500 条记录给模型
 - 交给 DeepSeek 清洗提炼成知识点：只保留 C 语言学习相关卡点，忽略跑题/测试性/单纯索要完整源码的请求；输出 `{ topics: [{ name, summary, count }] }`，数量随数据浮动（一般 3 个左右，最多 6 个），**不返回学生原提问或任何个人信息**
-- 结果按「区间 + 语言」缓存 10 分钟，`refresh=1` 强制重新提炼；区间内没有提问时直接返回空列表，不调用模型；模型调用失败时返回 502，前端可点「重试」回到上一次有效区间
+- 结果按「区间 + 语言 + 班级范围」缓存 10 分钟，`refresh=1` 强制重新提炼；区间内没有提问时直接返回空列表，不调用模型；模型调用失败时返回 502，前端可点「重试」回到上一次有效区间
 - 看板只展示知识点名称、一句常见卡点说明、估算的相关提问数与占比条，并注明「基于 N 条学生提问（去重后 M 条）提炼」与更新时间
 
 ---
@@ -429,8 +470,8 @@ npm test               # 依次运行服务端与客户端单元测试
 npm run check:secrets  # 扫描 git 跟踪文件里的疑似密钥
 ```
 
-- 服务端测试在 `packages/server/tests`：回答标记解析器兜底（`parsers.test.ts`）、内存限流（`rate-limit.test.ts`）、响应归属与类型白名单（`ownership.test.ts`）、高频提问的日期范围/清洗去重/提示词与结果解析（`frequent-topics.test.ts`）。
-- 客户端测试在 `packages/client/tests`：回答文本转义与渲染（`text.test.ts`）、历史记录还原（`history.test.ts`）、Markdown 导出与搜索/归并（`export.test.ts`）、看板数据整理、CSV 与高频提问时间范围（`dashboard-utils.test.ts`）。
+- 服务端测试在 `packages/server/tests`：回答标记解析器兜底（`parsers.test.ts`）、内存限流（`rate-limit.test.ts`）、响应归属与类型白名单（`ownership.test.ts`）、高频提问的日期范围/清洗去重/提示词与结果解析（`frequent-topics.test.ts`）、账号角色与班级/登录入口校验（`accounts.test.ts`）、看板班级范围解析与缓存键（`class-scope.test.ts`）。
+- 客户端测试在 `packages/client/tests`：回答文本转义与渲染（`text.test.ts`）、历史记录还原（`history.test.ts`）、Markdown 导出与搜索/归并（`export.test.ts`）、看板数据整理、CSV（含高分/低分导出）与高频提问时间范围（`dashboard-utils.test.ts`）。
 - 测试用 Node 内置的 `node:test`，通过 ts-node 直接转译 TypeScript，不需要额外测试框架；测试不连接 MongoDB，也不调用模型接口。
 
 ### 持续集成

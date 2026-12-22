@@ -15,10 +15,11 @@ export const LoginPage = () => {
     const navigate = useNavigate();
 
     const [mode, setMode] = useState<"login" | "register">("login");
+    const [role, setRole] = useState<"student" | "teacher">("student");
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
     const [firstName, setFirstName] = useState("");
-    const [lastName, setLastName] = useState("");
+    const [className, setClassName] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
 
@@ -34,23 +35,40 @@ export const LoginPage = () => {
             setError(t("login.errName"));
             return;
         }
+        if (mode === "register" && role === "student" && !className.trim()) {
+            setError(t("login.errClass"));
+            return;
+        }
 
         setSubmitting(true);
         setError("");
 
         const request =
             mode === "login"
-                ? authLogin(username.trim(), password)
-                : authSignup(username.trim(), password, firstName.trim(), lastName.trim());
+                ? authLogin(username.trim(), password, role)
+                : authSignup(username.trim(), password, firstName.trim(), "", {
+                      role,
+                      className: role === "student" ? className.trim() : "",
+                  });
 
         request
             .then(async (response) => {
                 if (!response.ok) {
-                    setError(
-                        mode === "login"
-                            ? t("login.errBad")
-                            : t("login.errSignup")
-                    );
+                    const data = await response.json().catch(() => ({}));
+                    const name = data?.name;
+                    if (mode === "login") {
+                        setError(
+                            name === "RoleMismatch"
+                                ? t("login.errRole")
+                                : t("login.errBad")
+                        );
+                    } else if (name === "ClassError") {
+                        setError(t("login.errClass"));
+                    } else if (name === "RoleError") {
+                        setError(t("login.errRole"));
+                    } else {
+                        setError(t("login.errSignup"));
+                    }
                     setSubmitting(false);
                     return;
                 }
@@ -88,6 +106,37 @@ export const LoginPage = () => {
                     </div>
 
                     <form onSubmit={submit}>
+                        <div className="input-group">
+                            <label className="input-label">
+                                {t("login.roleLabel")}
+                            </label>
+                            <div
+                                className="login-role-switch"
+                                role="group"
+                                aria-label={t("login.roleLabel")}
+                            >
+                                {(["student", "teacher"] as const).map((r) => (
+                                    <button
+                                        key={r}
+                                        type="button"
+                                        className={
+                                            "login-role-option" +
+                                            (role === r ? " is-active" : "")
+                                        }
+                                        aria-pressed={role === r}
+                                        onClick={() => {
+                                            setRole(r);
+                                            setError("");
+                                        }}
+                                    >
+                                        {r === "student"
+                                            ? t("login.roleStudent")
+                                            : t("login.roleTeacher")}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
                         {mode === "register" && (
                             <div className="input-group">
                                 <label className="input-label">
@@ -103,7 +152,7 @@ export const LoginPage = () => {
                             </div>
                         )}
 
-                        {mode === "register" && (
+                        {mode === "register" && role === "student" && (
                             <div className="input-group">
                                 <label className="input-label">
                                     {t("login.classLabel")}
@@ -112,20 +161,32 @@ export const LoginPage = () => {
                                     type="text"
                                     className="input-field"
                                     placeholder={t("login.classPh")}
-                                    value={lastName}
-                                    onChange={(e) => setLastName(e.target.value)}
+                                    value={className}
+                                    onChange={(e) => setClassName(e.target.value)}
                                 />
                             </div>
                         )}
 
+                        {mode === "register" && role === "teacher" && (
+                            <p className="login-role-hint">
+                                {t("login.teacherHint")}
+                            </p>
+                        )}
+
                         <div className="input-group">
                             <label className="input-label">
-                                {t("login.username")}
+                                {role === "teacher"
+                                    ? t("login.usernameTeacher")
+                                    : t("login.username")}
                             </label>
                             <input
                                 type="text"
                                 className="input-field"
-                                placeholder={t("login.usernamePh")}
+                                placeholder={
+                                    role === "teacher"
+                                        ? t("login.usernameTeacherPh")
+                                        : t("login.usernamePh")
+                                }
                                 value={username}
                                 autoComplete="username"
                                 onChange={(e) => setUsername(e.target.value)}

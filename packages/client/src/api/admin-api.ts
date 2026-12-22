@@ -252,6 +252,7 @@ export const apiGetFrequentTopics = (
         to: string;
         lang?: string;
         refresh?: boolean;
+        className?: string;
     }
 ) => {
     const query = new URLSearchParams({
@@ -260,6 +261,7 @@ export const apiGetFrequentTopics = (
         lang: params.lang === "en" ? "en" : "zh",
     });
     if (params.refresh) query.set("refresh", "1");
+    if (params.className) query.set("class", params.className);
     return fetch(env.API_URL + `/api/admin/frequent-topics?${query.toString()}`, {
         method: "GET",
         credentials: "include",
@@ -268,6 +270,69 @@ export const apiGetFrequentTopics = (
             Authorization: `Bearer ${token}`,
         },
     });
+};
+
+export const apiGetClasses = (token: string | null | undefined) =>
+    fetch(env.API_URL + `/api/admin/classes`, {
+        method: "GET",
+        credentials: "include",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+        },
+    });
+
+export const apiGetTeachers = (token: string | null | undefined) =>
+    fetch(env.API_URL + `/api/admin/teachers`, {
+        method: "GET",
+        credentials: "include",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+        },
+    });
+
+export const apiUpdateUserClasses = (
+    token: string | null | undefined,
+    userId: string,
+    classes: string[]
+) =>
+    fetch(env.API_URL + `/api/admin/update-user-classes`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ userId, classes }),
+    });
+
+export const apiGetFeedbackHighlights = (
+    token: string | null | undefined,
+    params: {
+        from: string;
+        to: string;
+        className?: string;
+        full?: boolean;
+    }
+) => {
+    const query = new URLSearchParams({
+        from: params.from,
+        to: params.to,
+    });
+    if (params.className) query.set("class", params.className);
+    if (params.full) query.set("full", "1");
+    return fetch(
+        env.API_URL + `/api/admin/feedback-highlights?${query.toString()}`,
+        {
+            method: "GET",
+            credentials: "include",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+            },
+        }
+    );
 };
 
 export const apiHandleAlert = (
