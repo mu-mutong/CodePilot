@@ -16,7 +16,7 @@
 测试日期 & 2026 年 12 月 22 日 \\
 测试版本 & \code{main} 分支提交 \code{8ae4b6c}（角色、班级、看板高分低分、退出登录） \\
 测试范围 & 服务端与客户端单元测试、类型检查、生产构建、密钥扫描、接口级检查、浏览器端到端检查与性能测量。 \\
-测试环境 & Windows（win32）；Node.js v22.23.4；Chrome 159（无头）；MongoDB 8.2；DeepSeek \code{deepseek-chat}。 \\
+测试环境 & Windows（win32）；Node.js v22.23.4；Chrome 159（无头）；MongoDB 8.2；DeepSeek API。 \\
 总体结论 & 全部自动化检查通过（服务端 25/25、客户端 21/21、接口检查 29/29、浏览器检查 72/72、CI 任务 3/3）。 \\
 \bottomrule
 \end{longtable}
@@ -27,7 +27,7 @@
   \item \textbf{单元测试。}使用 Node 内置 \code{node:test} 配合 ts-node 直接运行 TypeScript，不依赖数据库与模型调用，重点是纯函数与边界条件。
   \item \textbf{静态检查与构建。}服务端与客户端运行 \code{tsc --noEmit}；客户端执行 Vite 生产构建；使用 \code{scripts/\allowbreak check-\allowbreak secrets.mjs} 做密钥扫描。
   \item \textbf{浏览器端到端检查。}无头 Chrome（CDP 驱动）操作真实前后端与真实模型接口，逐轮验证交互、历史、看板、无障碍、编辑器与高频提问。
-  \item \textbf{性能测量。}本机 \code{localhost}、真实 \code{deepseek-chat} 与无头 Chrome 计时，包含记录创建、流式生成与前端渲染。
+  \item \textbf{性能测量。}本机 \code{localhost}、真实 DeepSeek API 与无头 Chrome 计时，包含记录创建、流式生成与前端渲染。
   \item \textbf{CI。}GitHub Actions 在推送到 \code{main} 与 Pull Request 时运行三个任务（密钥扫描、服务端、客户端）。
 \end{itemize}
 
@@ -159,7 +159,7 @@ CodeMirror 编辑器 & 3 & 编辑器按需加载与占位、C 语法高亮与行
   \label{fig:performance}
 \end{figure}
 
-本机 \code{localhost}、真实 \code{deepseek-chat} 与无头 Chrome 下的端到端计时（含记录创建、流式生成与前端渲染），每个入口取多轮平均：
+本机 \code{localhost}、真实 DeepSeek API 与无头 Chrome 下的端到端计时（含记录创建、流式生成与前端渲染），每个入口取多轮平均：
 
 \begin{longtable}{@{}p{3.5cm}p{3.4cm}p{3.6cm}p{4.7cm}@{}}
 \toprule

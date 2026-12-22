@@ -129,7 +129,7 @@ ${code}`,
     return {
         messages,
         stop: ["[end-pseudo-code]"],
-        model: "deepseek-chat",
+        model: "deepseek-flash",
         temperature: 0.25,
         max_tokens: 1024,
         parser: (resTxt: string) => pseudocodeParser(resTxt),

@@ -16,7 +16,7 @@
 Test date & 22 December 2026 \\
 Tested version & Commit \code{8ae4b6c} on \code{main} (roles, classes, dashboard highlights, sign-out) \\
 Test scope & Server and client unit tests, type checking, production build, secret scan, API-level checks, browser end-to-end checks and performance measurements. \\
-Test environment & Windows (win32); Node.js v22.23.4; Chrome 159 (headless); MongoDB 8.2; DeepSeek \code{deepseek-chat}. \\
+Test environment & Windows (win32); Node.js v22.23.4; Chrome 159 (headless); MongoDB 8.2; DeepSeek API. \\
 Overall conclusion & All automated checks passed (server 25/25, client 21/21, API checks 29/29, browser checks 72/72, CI jobs 3/3). \\
 \bottomrule
 \end{longtable}
@@ -27,7 +27,7 @@ Overall conclusion & All automated checks passed (server 25/25, client 21/21, AP
   \item \textbf{Unit tests.} Node's built-in \code{node:test} with ts-node runs TypeScript directly, without a database or model calls; the focus is pure functions and boundary conditions.
   \item \textbf{Static checks and build.} \code{tsc --noEmit} for server and client; Vite production build for the client; secret scanning with \code{scripts/check-secrets.mjs}.
   \item \textbf{Browser end-to-end checks.} Headless Chrome (CDP-driven) operates the real front end, back end and real model API, verifying interaction, history, dashboard, accessibility, editor and frequent topics round by round.
-  \item \textbf{Performance measurements.} Local \code{localhost}, real \code{deepseek-chat} and headless Chrome timing, including record creation, streaming and front-end rendering.
+  \item \textbf{Performance measurements.} Local \code{localhost}, real DeepSeek API and headless Chrome timing, including record creation, streaming and front-end rendering.
   \item \textbf{CI.} GitHub Actions runs three jobs (secret scan, server, client) on pushes to \code{main} and on pull requests.
 \end{itemize}
 
@@ -159,7 +159,7 @@ Roles, classes and highlights & 25 & Student / teacher portal switch and mismatc
   \label{fig:performance}
 \end{figure}
 
-End-to-end timing on local \code{localhost} with real \code{deepseek-chat} and headless Chrome (including record creation, streaming and front-end rendering), averaged over several rounds per entry:
+End-to-end timing on local \code{localhost} with real DeepSeek API and headless Chrome (including record creation, streaming and front-end rendering), averaged over several rounds per entry:
 
 \begin{longtable}{@{}p{3.5cm}p{3.4cm}p{3.6cm}p{4.7cm}@{}}
 \toprule

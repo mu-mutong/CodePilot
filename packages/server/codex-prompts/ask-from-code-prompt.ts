@@ -127,7 +127,7 @@ ${code}
         messages,
         stop: ["[end-question-answer]"],
         //model: "gpt-3.5-turbo",
-        model: "deepseek-chat",
+        model: "deepseek-flash",
         temperature: 0.05,
         max_tokens: 1024,
         parser: (resTxt: string) => genericParser(resTxt),
@@ -162,7 +162,7 @@ ${answer}
     return {
         messages,
         stop: ["4."],
-        model: "deepseek-chat",
+        model: "deepseek-flash",
         temperature: 0.3,
         max_tokens: 500,
         parser: (output: string) => {
@@ -305,7 +305,7 @@ int main() {
     return {
         messages,
         stop: ["[end-question-answer]"],
-        model: "deepseek-chat",
+        model: "deepseek-flash",
         temperature: 0.15,
         max_tokens: 1024,
         parser: (resTxt: string) => genericParser(resTxt),

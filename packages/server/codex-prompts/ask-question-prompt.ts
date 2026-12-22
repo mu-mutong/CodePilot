@@ -274,7 +274,7 @@ export const mainAskQuestion = (question: string, lang: Lang = "zh") => {
     return {
         messages,
         stop: ["[STOP-end-question-answer-STOP]"],
-        model: "deepseek-chat",
+        model: "deepseek-flash",
         temperature: 0.05,
         max_tokens: 1300,
         parser: (resTxt: string) => genericParser(resTxt),
@@ -349,7 +349,7 @@ export const replyAskQuestion = (
     return {
         messages,
         stop: ["[STOP-end-question-answer-STOP]"],
-        model: "deepseek-chat",
+        model: "deepseek-flash",
         temperature: 0.15,
         max_tokens: 900,
         parser: (resTxt: string) => genericParser(resTxt),
@@ -386,7 +386,7 @@ ${answer}
     return {
         messages,
         stop: ["4."],
-        model: "deepseek-chat",
+        model: "deepseek-flash",
         temperature: 0.3,
         max_tokens: 300,
         parser: (output: string) => suggestionsParser(output),

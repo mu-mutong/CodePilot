@@ -36,7 +36,7 @@
 传输层 & Express REST、Socket.IO & REST 处理认证、记录初始化、历史、评分与教学人员接口；Socket.IO 处理生成事件与流式回复。 \\
 服务端 & 路由、Socket 处理器、入口处理器、解析器、问题守卫、高频提问服务、频率限制器、账号与班级范围工具 & 身份、门户、归属与班级范围校验、配额控制、提示词组装、模型调用、标记解析、持久化与预警记录。 \\
 数据层 & MongoDB & 三个集合：\code{users}（含 \code{role}、\code{className} 与 \code{classes}）、\code{responses} 与 \code{alerts}。 \\
-外部服务 & DeepSeek API & \code{deepseek-chat} 流式对话补全与高频提问提炼。 \\
+外部服务 & DeepSeek API & 流式对话补全与高频提问提炼。 \\
 \bottomrule
 \end{longtable}
 
@@ -93,7 +93,7 @@ CodePilot/
 运行时 & Node.js & 18+（已在 22.23.4 测试） & 异步 I/O。 \\
 认证 & Passport、jsonwebtoken、passport-local-mongoose & --- & 密码哈希、JWT 与刷新令牌轮换。 \\
 数据库 & MongoDB + Mongoose & 6.3.6 & 文档存储与建模。 \\
-模型 & OpenAI Node SDK 调用 DeepSeek & SDK 4.x/5.x & \code{baseURL = https://api.deepseek.com}，模型 \code{deepseek-chat}。 \\
+模型 & OpenAI Node SDK 调用 DeepSeek & SDK 4.x/5.x & \code{baseURL = https://api.deepseek.com}。 \\
 测试 & Node 内置 \code{node:test} 配合 ts-node & --- & 不引入额外测试框架；测试不访问数据库与模型。 \\
 工程 & Lerna + npm workspaces & Lerna 5 & Monorepo，使用 \code{package-lock.json}。 \\
 CI & GitHub Actions & --- & 密钥扫描、服务端与客户端任务。 \\

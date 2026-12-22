@@ -171,7 +171,7 @@ ${code}
     return {
         messages,
         stop: ["[STOP-end-fixed-code-STOP]"],
-        model: "deepseek-chat",
+        model: "deepseek-flash",
         temperature: 0.05,
         max_tokens: 2000,
         parser: (resTxt: string) => rawFixedCodeParser(resTxt),
@@ -361,7 +361,7 @@ ${
     return {
         messages,
         stop: ["[STOP-end-diff-fixed-code-STOP]"],
-        model: "deepseek-chat",
+        model: "deepseek-flash",
         temperature: 0.05,
         max_tokens: 2000,
         parser: (resTxt: string) => diffFixedCodeParser(resTxt),

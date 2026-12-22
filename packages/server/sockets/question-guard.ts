@@ -312,7 +312,7 @@ const classifyByModel = async (question: string): Promise<ScreenResult | null> =
             { role: "system", content: CLASSIFY_RULES },
             { role: "user", content: `[student-question]: ${question}` },
         ],
-        model: "deepseek-chat",
+        model: "deepseek-flash",
         temperature: 0,
         max_tokens: 90,
     });

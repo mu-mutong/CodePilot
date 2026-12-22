@@ -71,7 +71,7 @@ CodePilot 刻意不做代码生成器：它不直接给出可运行的完整程�
   \item \textbf{客户端：}现代浏览器（目标范围 Chrome 120+、Edge 120+、Firefox 120+、Safari 17+），提供桌面端与移动端响应式布局。
   \item \textbf{服务端：}Node.js 18+（已在 v22.23.4 上测试）、Express 4 与 Socket.IO 4，默认监听 30001 端口。
   \item \textbf{数据存储：}MongoDB（已在 8.2 上测试），通过 Mongoose 访问。
-  \item \textbf{外部服务：}DeepSeek Chat API（\code{https://api.deepseek.com}，模型 \code{deepseek-chat}），通过 OpenAI Node SDK 以流式方式调用。
+  \item \textbf{外部服务：}DeepSeek API（\code{https://api.deepseek.com}），通过 OpenAI Node SDK 以流式方式调用。
 \end{itemize}
 
 \subsubsection{约束与假设}
@@ -275,7 +275,7 @@ FR-47 & 界面在桌面、平板与手机宽度下均可正常使用，不出现
 
 \begin{itemize}
   \item \textbf{NFR-05：}模型回答流式增量返回。默认首字超时 20 秒、整轮超时 45 秒，均可通过环境变量配置。
-  \item \textbf{NFR-06：}在本机 localhost 使用真实 \code{deepseek-chat} 模型与无头 Chrome 测试（含记录创建、流式生成与渲染）：概念问答首字约 0.43--0.76 秒、完成约 2.44--2.46 秒；代码理解完成约 2.97 秒；错误诊断首字约 2.11 秒、完成约 3.66 秒。
+  \item \textbf{NFR-06：}在本机 localhost 使用真实 DeepSeek API 与无头 Chrome 测试（含记录创建、流式生成与渲染）：概念问答首字约 0.43--0.76 秒、完成约 2.44--2.46 秒；代码理解完成约 2.97 秒；错误诊断首字约 2.11 秒、完成约 3.66 秒。
   \item \textbf{NFR-07：}历史查询使用复合索引 \code{\{ userId: 1, time: -1 \}} 与游标分页；接口不返回 \code{raw} 提示词或原始回复。
   \item \textbf{NFR-08：}代码编辑器按需加载。生产构建中主包约 360.85 KiB（gzip 105.82 KiB），样式约 69.71 KiB（gzip 12.93 KiB），编辑器分包约 429.75 KiB（gzip 140.79 KiB）。
 \end{itemize}

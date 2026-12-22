@@ -92,7 +92,7 @@ Socket.IO handler（Express）
 
 ### 实测响应时间与篇幅
 
-本机（`localhost`）、真实 `deepseek-chat`、无头 Chrome 端到端计时（含建记录、流式返回、前端渲染），每入口多轮取平均：
+本机（`localhost`）、真实 `deepseek-flash`、无头 Chrome 端到端计时（含建记录、流式返回、前端渲染），每入口多轮取平均：
 
 | 入口 | 首字出现 | 整轮完成 | 正文篇幅 |
 | --- | --- | --- | --- |
@@ -116,7 +116,7 @@ Socket.IO handler（Express）
 | 前端 | Vite + React + TypeScript，Socket.IO client |
 | 后端 | Express + Socket.IO + TypeScript |
 | 数据库 | MongoDB（Mongoose） |
-| 大模型 | OpenAI Node SDK，`baseURL` 指向 DeepSeek，模型 `deepseek-chat` |
+| 大模型 | OpenAI Node SDK，`baseURL` 指向 DeepSeek，模型 `deepseek-flash` |
 | 数据看板 | 管理员 / 教师 `/dashboard`：活跃用户、类型分布、高分与低分回答（按时间/班级筛选、可导出）、高频提问知识点（DeepSeek 清洗提炼，10 分钟缓存）、预警处理、CSV 导出、教师班级分配 |
 | 代码格式化 | clang-format（不可用时自动降级） |
 | 代码编辑器 | CodeMirror 6（按需加载，C 语法高亮 / 行号） |

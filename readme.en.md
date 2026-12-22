@@ -92,7 +92,7 @@ Key points:
 
 ### Measured latency and answer length
 
-On a local machine (`localhost`) against the real `deepseek-chat`, timed end to end in headless Chrome (creating the record, streaming, rendering), averaged over several rounds per entry:
+On a local machine (`localhost`) against the real `deepseek-flash`, timed end to end in headless Chrome (creating the record, streaming, rendering), averaged over several rounds per entry:
 
 | Entry | First characters | Round finished | Body length |
 | --- | --- | --- | --- |
@@ -116,7 +116,7 @@ Two notes:
 | Front end | Vite + React + TypeScript, Socket.IO client |
 | Back end | Express + Socket.IO + TypeScript |
 | Database | MongoDB (Mongoose) |
-| Model | OpenAI Node SDK with `baseURL` pointed at DeepSeek, model `deepseek-chat` |
+| Model | OpenAI Node SDK with `baseURL` pointed at DeepSeek, model `deepseek-flash` |
 | Dashboard | Admin / teacher `/dashboard`: active users, answer types, high- and low-rated answers (filterable, exportable), frequent question topics (DeepSeek-distilled, 10-minute cache), alert handling, CSV export, teacher class assignment |
 | Code formatting | clang-format (degrades gracefully when missing) |
 | Code editor | CodeMirror 6 (lazy-loaded, C highlighting / line numbers) |

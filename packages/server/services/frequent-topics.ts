@@ -85,7 +85,7 @@ const generateTopics = async (
 
     const completion = await openai.chat.completions.create(
         {
-            model: "deepseek-chat",
+            model: "deepseek-flash",
             messages: buildFrequentTopicsMessages(
                 collected.questions,
                 lang,

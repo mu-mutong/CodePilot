@@ -71,7 +71,7 @@ Administrator (\code{admin}) & Course lead or system administrator. Cannot self-
   \item \textbf{Client:} modern browsers (target range Chrome 120+, Edge 120+, Firefox 120+, Safari 17+) with responsive desktop and mobile layouts.
   \item \textbf{Server:} Node.js 18+ (tested on v22.23.4), Express 4 and Socket.IO 4, listening on port 30001 by default.
   \item \textbf{Data store:} MongoDB (tested on 8.2) accessed through Mongoose.
-  \item \textbf{External service:} DeepSeek Chat API (\code{https://api.deepseek.com}, model \code{deepseek-chat}), called in streaming mode through the OpenAI Node SDK.
+  \item \textbf{External service:} DeepSeek API (\code{https://api.deepseek.com}), called in streaming mode through the OpenAI Node SDK.
 \end{itemize}
 
 \subsubsection{Constraints and Assumptions}
@@ -275,7 +275,7 @@ FR-47 & The interface remains usable at desktop, tablet and phone widths without
 
 \begin{itemize}
   \item \textbf{NFR-05:} Model responses stream incrementally. Default timeouts are 20 s for the first token and 45 s for the whole round, both configurable through environment variables.
-  \item \textbf{NFR-06:} On localhost with the real \code{deepseek-chat} model and headless Chrome (including record creation, streaming and rendering), Concept Q\&A reaches its first token in about 0.43--0.76 s and completes in about 2.44--2.46 s; Code Reading completes in about 2.97 s; Error Diagnosis reaches its first token in about 2.11 s and completes in about 3.66 s.
+  \item \textbf{NFR-06:} On localhost with the real DeepSeek API and headless Chrome (including record creation, streaming and rendering), Concept Q\&A reaches its first token in about 0.43--0.76 s and completes in about 2.44--2.46 s; Code Reading completes in about 2.97 s; Error Diagnosis reaches its first token in about 2.11 s and completes in about 3.66 s.
   \item \textbf{NFR-07:} History queries use the compound index \code{\{ userId: 1, time: -1 \}} and cursor pagination. The API does not return the \code{raw} prompt or raw reply.
   \item \textbf{NFR-08:} The code editor is loaded on demand. In the production build the main bundle is about 360.85 KiB (gzip 105.82 KiB), styles about 69.71 KiB (gzip 12.93 KiB) and the editor chunk about 429.75 KiB (gzip 140.79 KiB).
 \end{itemize}
