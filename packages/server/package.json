@@ -51,6 +51,7 @@
         "start": "tsc && node dist/server.js",
         "dev": "nodemon --watch . --ext ts --exec \"ts-node -T server.ts\"",
         "migrate": "ts-node -T scripts/migrate-user-responses.ts",
-        "test": "node --require ts-node/register/transpile-only --test tests/parsers.test.ts tests/rate-limit.test.ts tests/ownership.test.ts tests/frequent-topics.test.ts tests/accounts.test.ts tests/class-scope.test.ts"
+        "test": "node --require ts-node/register/transpile-only --test tests/parsers.test.ts tests/rate-limit.test.ts tests/ownership.test.ts tests/frequent-topics.test.ts tests/accounts.test.ts tests/class-scope.test.ts tests/crypto.test.ts tests/analytics.test.ts tests/metrics.test.ts",
+        "test:coverage": "node --experimental-test-coverage --require ts-node/register/transpile-only --test tests/parsers.test.ts tests/rate-limit.test.ts tests/ownership.test.ts tests/frequent-topics.test.ts tests/accounts.test.ts tests/class-scope.test.ts tests/crypto.test.ts tests/analytics.test.ts tests/metrics.test.ts"
     }
 }

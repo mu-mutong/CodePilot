@@ -200,8 +200,8 @@ FR-29 & Administrators and teachers can view dashboard KPIs: total answers, acti
 FR-30 & Staff can view the active-user ranking (student rows include the class) and the answer-type distribution (Concept Q\&A, Code Reading, Error Diagnosis and Other). & High \\
 FR-31 & Staff can view the sensitive-question alert list and mark an alert as handled or restore it to pending, with an optional note. Teachers only see and handle alerts from students in their assigned classes; an out-of-scope request returns 403. & High \\
 FR-32 & Staff can export dashboard data as CSV with sections for summary, types, students (including class) and alerts. The former per-type rating summary is no longer shown as a separate card. & Medium \\
-FR-33 & The dashboard shows a \textbf{high- and low-rated answers} card in place of the former rating summary: high-rated answers are main questions rated 4--5 stars and low-rated answers are 1--2 stars, up to 3 shown per group side by side. Each item shows stars, entry type, student (username and class), question and comment. & High \\
-FR-34 & The high/low card supports the same date-range controls as frequent topics (weekly by default, monthly, or custom start and end dates) and a class selector. ``Export all'' downloads the full set for the selected range and class (up to 300 per group) as CSV with columns group, rating, type, question, comment, username, name, class and time. & High \\
+FR-33 & The dashboard shows a \textbf{high- and low-rated answers} card in place of the former rating summary: high-rated answers are main questions rated 4--5 stars and low-rated answers are 1--2 stars, up to 3 shown per group side by side. Each item shows stars, entry type, student (username and class), the question, the reply text the student saw (expandable) and the comment, and supports a teacher note. & High \\
+FR-34 & The high/low card supports the same date-range controls as frequent topics (weekly by default, monthly, or custom start and end dates) and a class selector. ``Export all'' downloads the full set for the selected range and class (up to 300 per group) as CSV with columns group, rating, type, question, reply text, student comment, teacher note, username, name, class and time. & High \\
 FR-35 & The dashboard shows frequent question topics. The default range is the last 7 days (weekly); monthly (30 days) or a custom start and end date can be selected, a class can be selected, and the topics can be force-refreshed. & High \\
 FR-36 & Frequent question topics show only the topic name, a one-sentence description of the common sticking point, the estimated related-question count and a share bar. Raw student questions and personal data are never shown. & High \\
 FR-37 & An empty range returns an empty list without calling the model. A model failure returns an error and lets the front end retry. & Medium \\
@@ -255,7 +255,7 @@ FR-43 & Repeating the same sensitive question within 10 minutes produces only on
 \endhead
 FR-44 & The login page and the main workspace support a Chinese/English switch. The choice is stored in \code{localStorage} and survives reloads and sign-ins. & Medium \\
 FR-45 & The interface language also selects the model output language. The answer marker protocol stays unchanged in both languages. & Medium \\
-FR-46 & Interactive elements are keyboard operable (Enter/Space expands rounds, switches entries and fills suggested follow-ups; star ratings are real buttons) and carry the necessary ARIA attributes. & Medium \\
+FR-46 & Interactive elements are keyboard operable (Enter/Space expands rounds, switches entries and fills suggested follow-ups; star ratings are real buttons) and carry the necessary ARIA attributes; animations are reduced or disabled under ``prefers-reduced-motion''. & Medium \\
 FR-47 & The interface remains usable at desktop, tablet and phone widths without horizontal overflow. & Medium \\
 \bottomrule
 \end{longtable}
@@ -363,3 +363,30 @@ FR-47 & The interface remains usable at desktop, tablet and phone widths without
   \item Security behaviour matches NFR-09 to NFR-15: unauthorised access returns 403, invalid types or missing classes return 400, excessive frequency returns 429, and the secret scan passes.
   \item The interface is usable at 1440 px desktop width and 390 px phone width without horizontal overflow.
 \end{enumerate}
+
+\subsubsection{Extended Requirements (Operational Loop and Personalisation)}
+
+The added operational, personalisation and engineering capabilities continue the same numbering scheme.
+
+\begin{longtable}{@{}p{1.3cm}p{13.0cm}p{1.2cm}@{}}
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{ID} & \tabhead{Requirement} & \tabhead{Priority} \\
+\midrule
+\endhead
+FR-48 & Teachers and administrators can configure a personal model API key in the front end. The key is stored encrypted and only a masked preview is returned; it can be tested or removed. Their own answer generation and topic distillation prefer the personal key and fall back to the platform key when missing or undecryptable. & High \\
+FR-49 & An administrator can create, rename and delete class entities. Renaming cascades to students and teachers; a class still referenced by a student or teacher cannot be deleted. Students pick an existing class from a dropdown on sign-up or enter a new one manually, which creates the class record automatically. & High \\
+FR-50 & The dashboard shows daily answer and active-student trends with a comparison against the previous equal-length period, and can drill down into one student's statistics, type distribution and recent questions. & High \\
+FR-51 & The dashboard can generate a weekly teaching report for the selected range and class (key metrics, type distribution, daily trend, top students, frequent topics, high/low-rated answers and pending alerts), preview it and download it as Markdown. & Medium \\
+FR-52 & Frequent topics can be renamed, re-described, pinned/unpinned, deleted, merged and added manually by staff. Edits persist for that period and pinned topics survive re-distillation. & Medium \\
+FR-53 & Sensitive-question alerts can be filtered by level (high/medium/all), aggregated by category for pending alerts and exported as CSV; the navigation bar shows a pending-alert badge for staff. & Medium \\
+FR-54 & Staff can annotate high- and low-rated answers. Notes are stored with the feedback record and included in CSV exports and the weekly report. & Medium \\
+FR-55 & Students see a personal learning profile in the left panel of the workspace: total answers, active days, rated count, average rating, low-rated count, frequent types and a 7-day trend. & Medium \\
+FR-56 & Students can bookmark and unbookmark their own answers and review question and reply excerpts under ``My bookmarks'' (up to 50). & Medium \\
+FR-57 & While typing a question, students receive gentle hints when it is too short, clearly off-topic or contains sensitive words (pointing to a teacher or family member); hints never block submission. & Low \\
+FR-58 & The system supports multi-instance deployment: optional MongoDB-backed shared rate limiting, Prometheus text-format \code{/metrics} (optionally token-protected), and sample Docker Compose, Nginx HTTPS/security-header and database backup configurations. & Medium \\
+\bottomrule
+\end{longtable}

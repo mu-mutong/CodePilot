@@ -1,3 +1,4 @@
+import { MODEL_NAME } from "../utils/codex";
 // import { ChatCompletionRequestMessage } from "openai";
 export interface ChatCompletionRequestMessage {
     role: "system" | "user" | "assistant";
@@ -249,7 +250,7 @@ ${questionBlock}${answerLanguageHint(lang)}`,
     return {
         messages,
         stop: ["[STOP-end-explain-code-STOP]"],
-        model: "deepseek-flash",
+        model: MODEL_NAME,
         temperature: 0.1,
         max_tokens: 2600,
         parser: (resTxt: string) => explainCodeParser(resTxt),
@@ -334,7 +335,7 @@ export const replyExplainCode = (
     return {
         messages,
         stop: ["[STOP-end-question-answer-STOP]"],
-        model: "deepseek-flash",
+        model: MODEL_NAME,
         temperature: 0.15,
         max_tokens: 950,
         parser: (resTxt: string) => genericParser(resTxt),
@@ -374,7 +375,7 @@ ${asked ? `[question]: ${asked}\n` : ""}[follow-up-questions]: ${
     return {
         messages,
         stop: ["4."],
-        model: "deepseek-flash",
+        model: MODEL_NAME,
         temperature: 0.3,
         max_tokens: 300,
         parser: (output: string) => suggestionsParser(output),

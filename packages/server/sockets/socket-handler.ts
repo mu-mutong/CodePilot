@@ -7,6 +7,7 @@ import { normalizeLang } from "../codex-prompts/shared/language";
 import { UserModel, type IUser } from "../models/user";
 import env from "../utils/env";
 import { CODEX_TYPES, ownsResponse } from "../utils/ownership";
+import { observeGeneration } from "../utils/metrics";
 import { consume } from "../utils/rate-limit";
 import { guardQuestion } from "./question-guard";
 import {
@@ -113,6 +114,7 @@ export const initializeSocket = (server: http.Server) => {
             let controllerKey = "";
             let controller: AbortController | null = null;
             let ctxRef: GenerationContext | null = null;
+            let failed = false;
             const metrics = {
                 calls: 0,
                 promptTokens: 0,
@@ -357,6 +359,7 @@ export const initializeSocket = (server: http.Server) => {
                 metrics.completionTokens = ctx.completionTokens;
                 metrics.truncated = ctx.truncated;
             } catch (error: any) {
+                failed = true;
                 // 任何一次生成出错都只影响这一轮，不能让进程挂掉
                 console.error(
                     "codex request failed:",
@@ -426,6 +429,7 @@ export const initializeSocket = (server: http.Server) => {
 
                 /* 结构化用量日志：方便统计每轮耗时、调用次数与 token 消耗 */
                 if (counted) {
+                    observeGeneration(type, Date.now() - metrics.startedAt, !failed);
                     console.log(
                         JSON.stringify({
                             evt: "generation",

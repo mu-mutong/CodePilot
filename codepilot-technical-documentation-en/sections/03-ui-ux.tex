@@ -131,7 +131,7 @@ Toast & \code{role="status"} and \code{aria-live="polite"}; used for copy succes
   \item Split layout: the left side holds the sign-in / sign-up form and language switch; the right side presents the product positioning, three feature statements and decorative floating circles.
   \item Glass-style card over a warm gradient background; the input border highlights on focus; error messages appear inside the form.
   \item At the top of the form a two-option portal switch (\textbf{Student} / \textbf{Teacher}) sets the role used for sign-in and sign-up. The chosen option is marked with \code{aria-pressed} and also changes the username label, the placeholder and the hint text.
-  \item Sign-in and sign-up share one form, switched by a text button at the bottom. When signing up as a student, a required \textbf{Class} field appears (for example ``2023 class 1''); when signing up as a teacher, a short note explains that an administrator assigns classes after registration.
+  \item Sign-in and sign-up share one form, switched by a text button at the bottom. When signing up as a student, a required \textbf{Class} dropdown appears with existing classes (from \code{GET /api/auth/classes}) plus an ``Other class (enter manually)'' option that creates a new class record automatically; when signing up as a teacher, a short note explains that an administrator assigns classes after registration.
   \item Portal mismatches are reported in place: the message tells the user to switch to the other portal rather than only saying that sign-in failed.
 \end{itemize}
 
@@ -148,12 +148,12 @@ The main interface uses a \emph{top navigation + left panel + main panel} struct
 
 \begin{itemize}
   \item \textbf{Top navigation.} Brand logo, language switch, dashboard link (visible to administrators and teachers), user avatar and a bordered \textbf{Sign out} button. Signing out clears the local session, disconnects the socket and returns to the login page.
-  \item \textbf{Left panel.} Three entry cards (Concept Q\&A, Code Reading, Error Diagnosis) with a short explanatory paragraph; below them a ``Recent'' list whose items jump to the corresponding round.
+  \item \textbf{Left panel.} Three entry cards (Concept Q\&A, Code Reading, Error Diagnosis) with a short explanatory paragraph; below them \textbf{My learning profile} (total answers, active days, rated count, average rating, low-rated count, frequent types and a 7-day bar sparkline), \textbf{My bookmarks} (question and reply excerpts) and the ``Recent'' list whose items jump to the corresponding round.
   \item \textbf{Main panel.}
   \begin{itemize}
-    \item At the top, the title, sample question and input area of the current entry; Concept Q\&A uses a text input, while Code Reading and Error Diagnosis use a CodeMirror editor plus a follow-up input.
+    \item At the top, the title, sample question and input area of the current entry; Concept Q\&A uses a text input, while Code Reading and Error Diagnosis use a CodeMirror editor plus a follow-up input. Below the input a \textbf{real-time question hint} appears: blue for a very short question, amber for clearly off-topic content, and red for sensitive words pointing to a teacher, family member or school counsellor; hints never block submission.
     \item Below, the conversation stream of the current entry: a toolbar (search box, collapse all, ask again), the round list and a ``Load earlier records'' button.
-    \item A collapsed round shows a single row: round number, question summary, follow-up count, export Markdown, delete and expand / collapse; expanded, it shows the question bubble, the full answer card, the follow-up list and the follow-up input.
+    \item A collapsed round shows a single row: round number, question summary, follow-up count, export Markdown, delete and expand / collapse; expanded, it shows the question bubble, the full answer card, a bookmark button (main rounds only, toggling the star and updating the left bookmark list), the follow-up list and the follow-up input.
   \end{itemize}
 \end{itemize}
 
@@ -267,6 +267,7 @@ At 390\,px width there is no horizontal overflow in measured tests, and round he
   \item \textbf{Contrast.} Body text uses deep charcoal \code{\#2D3436} on warm white, primary buttons use white text on an orange gradient, and secondary information uses \code{\#636E72}.
   \item \textbf{Keyboard operation.} Entry switching, round expansion, suggested follow-ups, rating, history search and pagination can all be performed by keyboard; inputs support \code{Ctrl/Cmd + Enter} to submit.
   \item \textbf{Visible focus.} Buttons and interactive elements keep a clear focus outline.
+  \item \textbf{Reduced motion.} \code{styles/extras.css} uses \code{@media (prefers-reduced-motion: reduce)} to collapse animation and transition durations to nearly zero and disables \code{animate-fade-in} / \code{animate-float}, respecting the system setting.
 \end{itemize}
 
 \subsection{Bilingual Interface Design}
@@ -296,8 +297,11 @@ At 390\,px width there is no horizontal overflow in measured tests, and round he
     \item High-rated answers (4--5 stars) and low-rated answers (1--2 stars) are shown in two columns, at most three items each. Each item shows the stars, the entry type badge, the student as ``username $\cdot$ class'', the question and the rating comment. The footer shows how many of the total are displayed and offers ``Export all'', which downloads the complete list for the current range and class as CSV.
     \item The topics card adds a ``Re-distil'' button; its topics, share bars and the ``Distilled from N student questions'' footer behave as before.
   \end{itemize}
-  \item \textbf{Third card row.} Sensitive-question alert list showing the student, time, category, risk level, original words, reason and a ``Mark as handled'' button.
-  \item \textbf{Administrator-only card.} A ``Teachers \& classes'' card lists the classes present among students as a catalogue and every teacher account with an editable class input and a save button; a toast confirms that changes took effect. Teachers do not see this card.
+  \item \textbf{New dashboard cards.} At the top: a \textbf{usage trend} card (daily answer and active-student lines, totals and percentage change vs the previous period), a \textbf{students} card (list with click-through detail showing statistics, type distribution and the recent 20 questions) and a \textbf{weekly report} card (range and class controls, preview and Markdown download).
+  \item \textbf{Third card row.} Sensitive-question alert list showing the student, time, category, risk level, original words, reason and a ``Mark as handled'' button; the header adds a level filter (All / High / Medium with counts), pending counts by category and an ``Export alerts'' button.
+  \item \textbf{Topic editing.} Each topic gains pin/unpin, rename (name and summary) and delete buttons plus a merge checkbox; the card header adds ``Merge selected (N)'' and a manual add-topic input.
+  \item \textbf{Personal model key card.} Visible to teachers and administrators: shows configured status, masked preview and update time, with a password input and buttons to save, test and remove the key.
+  \item \textbf{Administrator-only cards.} A ``Class management'' card creates classes and renames or deletes existing ones (referenced classes report failure). A ``Teachers \& classes'' card lists the classes present among students as a catalogue and every teacher account with an editable class input and a save button; a toast confirms that changes took effect. Teachers see neither card.
   \item Dashboard data is loaded in parallel from several staff endpoints; a single failing endpoint shows an error state with retry; frequent topics and highlights load independently so that a model call does not slow down the other cards.
 \end{itemize}
 
@@ -315,7 +319,7 @@ At 390\,px width there is no horizontal overflow in measured tests, and round he
 \textbf{Known limitations}
 
 \begin{itemize}
-  \item No \code{prefers-reduced-motion} fallback has been implemented; the animations are light transitions and do not affect functionality.
-  \item The administrator research annotation pages (\code{/analyze}, \code{/summary}, \code{/response/:id}) keep their earlier styling and were not unified in this round.
-  \item The class selector lists the classes that currently have students (administrators) or the classes assigned to the teacher; renaming a class is done by re-assigning the teacher rather than by editing a class entity.
+  \item The administrator research annotation pages (\code{/analyze}, \code{/summary}, \code{/response/:id}) keep their earlier styling and are reachable by administrators only (not shown in navigation).
+  \item The weekly report card offers Markdown download and an in-page preview only, not PDF export; notes are single-line text up to 500 characters.
+  \item On mobile the new cards stack vertically; the trend chart and detail tables scroll.
 \end{itemize}

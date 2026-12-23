@@ -234,16 +234,20 @@ export const apiGetAllStudentData = (token: string | null | undefined) =>
 
 export const apiGetAlerts = (
     token: string | null | undefined,
-    limit = 50
+    limit = 50,
+    level = ""
 ) =>
-    fetch(env.API_URL + `/api/admin/alerts?limit=${limit}`, {
-        method: "GET",
-        credentials: "include",
-        headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-        },
-    });
+    fetch(
+        env.API_URL +
+            `/api/admin/alerts?limit=${limit}${
+                level ? `&level=${encodeURIComponent(level)}` : ""
+            }`,
+        {
+            method: "GET",
+            credentials: "include",
+            headers: authHeaders(token),
+        }
+    );
 
 export const apiGetFrequentTopics = (
     token: string | null | undefined,
@@ -353,3 +357,169 @@ export const apiHandleAlert = (
             body: JSON.stringify({ handled, note }),
         }
     );
+
+/* ===== 新增：个人大模型 Key、班级管理、知识点编辑、趋势 / 学生明细 / 周报 ===== */
+
+const authHeaders = (token: string | null | undefined, json = false) => ({
+    ...(json ? { "Content-Type": "application/json" } : {}),
+    Authorization: `Bearer ${token}`,
+});
+
+export const apiGetModelKey = (token: string | null | undefined) =>
+    fetch(env.API_URL + `/api/admin/model-key`, {
+        method: "GET",
+        credentials: "include",
+        headers: authHeaders(token),
+    });
+
+export const apiSaveModelKey = (
+    token: string | null | undefined,
+    apiKey: string
+) =>
+    fetch(env.API_URL + `/api/admin/model-key`, {
+        method: "POST",
+        credentials: "include",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({ apiKey }),
+    });
+
+export const apiDeleteModelKey = (token: string | null | undefined) =>
+    fetch(env.API_URL + `/api/admin/model-key`, {
+        method: "DELETE",
+        credentials: "include",
+        headers: authHeaders(token),
+    });
+
+export const apiTestModelKey = (
+    token: string | null | undefined,
+    apiKey?: string
+) =>
+    fetch(env.API_URL + `/api/admin/model-key/test`, {
+        method: "POST",
+        credentials: "include",
+        headers: authHeaders(token, true),
+        body: JSON.stringify(apiKey ? { apiKey } : {}),
+    });
+
+export const apiCreateClass = (token: string | null | undefined, name: string) =>
+    fetch(env.API_URL + `/api/admin/classes`, {
+        method: "POST",
+        credentials: "include",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({ name }),
+    });
+
+export const apiRenameClass = (
+    token: string | null | undefined,
+    from: string,
+    to: string
+) =>
+    fetch(env.API_URL + `/api/admin/classes/rename`, {
+        method: "POST",
+        credentials: "include",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({ from, to }),
+    });
+
+export const apiDeleteClass = (token: string | null | undefined, name: string) =>
+    fetch(env.API_URL + `/api/admin/classes/delete`, {
+        method: "POST",
+        credentials: "include",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({ name }),
+    });
+
+export const apiEditTopics = (
+    token: string | null | undefined,
+    params: {
+        from: string;
+        to: string;
+        lang?: string;
+        className?: string;
+        action: Record<string, unknown>;
+    }
+) =>
+    fetch(env.API_URL + `/api/admin/frequent-topics/edit`, {
+        method: "POST",
+        credentials: "include",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({
+            from: params.from,
+            to: params.to,
+            lang: params.lang === "en" ? "en" : "zh",
+            class: params.className || undefined,
+            action: params.action,
+        }),
+    });
+
+const rangeQuery = (params: {
+    from: string;
+    to: string;
+    className?: string;
+    lang?: string;
+}) => {
+    const query = new URLSearchParams({ from: params.from, to: params.to });
+    if (params.className) query.set("class", params.className);
+    if (params.lang) query.set("lang", params.lang === "en" ? "en" : "zh");
+    return query.toString();
+};
+
+export const apiGetTrends = (
+    token: string | null | undefined,
+    params: { from: string; to: string; className?: string }
+) =>
+    fetch(env.API_URL + `/api/admin/trends?${rangeQuery(params)}`, {
+        method: "GET",
+        credentials: "include",
+        headers: authHeaders(token),
+    });
+
+export const apiGetStudents = (
+    token: string | null | undefined,
+    params: { from: string; to: string; className?: string }
+) =>
+    fetch(env.API_URL + `/api/admin/students?${rangeQuery(params)}`, {
+        method: "GET",
+        credentials: "include",
+        headers: authHeaders(token),
+    });
+
+export const apiGetStudentSummary = (
+    token: string | null | undefined,
+    id: string,
+    params: { from: string; to: string; className?: string }
+) =>
+    fetch(
+        env.API_URL +
+            `/api/admin/students/${encodeURIComponent(id)}/summary?${rangeQuery(
+                params
+            )}`,
+        {
+            method: "GET",
+            credentials: "include",
+            headers: authHeaders(token),
+        }
+    );
+
+export const apiGetReport = (
+    token: string | null | undefined,
+    params: { from: string; to: string; className?: string; lang?: string }
+) =>
+    fetch(env.API_URL + `/api/admin/report?${rangeQuery(params)}`, {
+        method: "GET",
+        credentials: "include",
+        headers: authHeaders(token),
+    });
+
+export const apiSaveFeedbackNote = (
+    token: string | null | undefined,
+    id: string,
+    note: string,
+    className?: string
+) =>
+    fetch(env.API_URL + `/api/admin/feedback-note`, {
+        method: "POST",
+        credentials: "include",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({ id, note, class: className || undefined }),
+    });

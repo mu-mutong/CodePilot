@@ -16,6 +16,7 @@ import { loginRouter } from "./routes/login-router";
 import { responseRouter } from "./routes/response-router";
 import { initializeSocket, io } from "./sockets/socket-handler";
 import env from "./utils/env";
+import { observeHttp, renderMetrics } from "./utils/metrics";
 import { limitByIp } from "./utils/rate-limit";
 
 /* 单次大模型请求失败不应该拖垮整个服务（课堂上多人同时用，
@@ -72,6 +73,7 @@ mongoose
                 }
                 const ms =
                     Number(process.hrtime.bigint() - startedAt) / 1_000_000;
+                observeHttp(req.method, res.statusCode, ms);
                 console.log(
                     JSON.stringify({
                         evt: "http",
@@ -134,6 +136,19 @@ mongoose
                     requestId: req.requestId,
                 });
             }
+        });
+
+        /* Prometheus 指标：配置 METRICS_TOKEN 后需带 Bearer 令牌访问 */
+        app.get("/metrics", (req: any, res: any) => {
+            if (env.METRICS_TOKEN) {
+                const header = String(req.headers.authorization || "");
+                if (header !== `Bearer ${env.METRICS_TOKEN}`) {
+                    res.status(401).json({ success: false, message: "unauthorized" });
+                    return;
+                }
+            }
+            res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+            res.send(renderMetrics());
         });
 
         /* 代码/提问远小于这个体积，收紧上限降低被大包打垮的风险 */

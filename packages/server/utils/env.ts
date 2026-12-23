@@ -22,6 +22,18 @@ const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
 const OPENAI_ORG_ID = process.env.OPENAI_ORG_ID;
 const NODE_APP_INSTANCE = process.env.NODE_APP_INSTANCE;
 const BASE_URL = process.env.BASE_URL;
+/* 大模型型号统一从环境变量读取，换型号只改 .env，不再改代码 */
+const DEEPSEEK_MODEL =
+    (process.env.DEEPSEEK_MODEL || "").trim() || "deepseek-flash";
+/* 个人 API Key 加密主密钥：未单独配置时回退到 JWT_SECRET */
+const MODEL_KEY_SECRET =
+    (process.env.MODEL_KEY_SECRET || "").trim() || String(JWT_SECRET || "");
+/* /metrics 访问令牌：配置后需带 Authorization: Bearer <token> */
+const METRICS_TOKEN = (process.env.METRICS_TOKEN || "").trim();
+/* 多实例共享限流（存 MongoDB）；默认关闭沿用内存限流 */
+const RATE_LIMIT_SHARED =
+    process.env.RATE_LIMIT_SHARED === "1" ||
+    process.env.RATE_LIMIT_SHARED === "true";
 
 // # ====================== 基础配置 ======================
 // // # MongoDB 连接地址（本地默认，格式：mongodb://[用户名:密码@]主机:端口/数据库名）
@@ -128,4 +140,8 @@ export default {
     NODE_APP_INSTANCE,
     OPENAI_ORG_ID,
     BASE_URL,
+    DEEPSEEK_MODEL,
+    MODEL_KEY_SECRET,
+    METRICS_TOKEN,
+    RATE_LIMIT_SHARED,
 };

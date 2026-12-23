@@ -1,3 +1,4 @@
+import { MODEL_NAME } from "../utils/codex";
 // import { ChatCompletionRequestMessage } from "openai";
 export interface ChatCompletionRequestMessage {
     role: "system" | "user" | "assistant";
@@ -69,7 +70,7 @@ int main(int argc, char *argv[]) {
     return {
         messages,
         stop: ["[STOP-end-question-answer-STOP]"],
-        model: "deepseek-flash",
+        model: MODEL_NAME,
         temperature: 0.1,
         max_tokens: 2048,
         parser: (resTxt: string) => genericParser(resTxt),
@@ -96,7 +97,7 @@ ${code}
     return {
         messages,
         stop: ["4."],
-        model: "deepseek-flash",
+        model: MODEL_NAME,
         temperature: 0.3,
         max_tokens: 500,
         parser: (output: string) => suggestionsParser(output),
@@ -303,7 +304,7 @@ int main() {
     return {
         messages,
         stop: ["[end-question-answer]"],
-        model: "deepseek-flash",
+        model: MODEL_NAME,
         temperature: 0.1,
         max_tokens: 1024,
         parser: (resTxt: string) => genericParser(resTxt),

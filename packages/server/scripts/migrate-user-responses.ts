@@ -6,7 +6,9 @@
  */
 import mongoose from "mongoose";
 
+import { ClassModel } from "../models/class";
 import { ResponseModel } from "../models/response";
+import { UserModel } from "../models/user";
 import env from "../utils/env";
 
 async function migrate() {
@@ -97,6 +99,36 @@ async function migrate() {
         classBackfilled += res.modifiedCount;
     }
 
+    /* 班级实体化：把学生 className 与教师 classes 里出现过的班级补建到 classes 集合，
+       已有同名记录则跳过（幂等）。 */
+    const studentClassNames = await UserModel.distinct("className", {
+        className: { $ne: "" },
+    });
+    const teacherDocs = await UserModel.find({ role: "teacher" })
+        .select("classes")
+        .lean()
+        .exec();
+    const classSet = new Set<string>();
+    studentClassNames.forEach((n: any) => {
+        const clean = String(n || "").replace(/\s+/g, " ").trim().slice(0, 50);
+        if (clean) classSet.add(clean);
+    });
+    teacherDocs.forEach((tDoc: any) => {
+        (Array.isArray(tDoc.classes) ? tDoc.classes : []).forEach((n: any) => {
+            const clean = String(n || "").replace(/\s+/g, " ").trim().slice(0, 50);
+            if (clean) classSet.add(clean);
+        });
+    });
+    let classesBackfilled = 0;
+    for (const name of classSet) {
+        const res = await ClassModel.updateOne(
+            { name },
+            { $setOnInsert: { name, createdBy: "migration" } },
+            { upsert: true }
+        ).exec();
+        if (res.upsertedCount) classesBackfilled += 1;
+    }
+
     console.log(
         JSON.stringify(
             {
@@ -106,6 +138,8 @@ async function migrate() {
                 orphansLeft: orphans,
                 usersCleaned: unsetResult.modifiedCount,
                 classBackfilled,
+                classesBackfilled,
+                classesTotal: classSet.size,
             },
             null,
             2

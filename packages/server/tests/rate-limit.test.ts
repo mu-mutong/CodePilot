@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 
 import {
     consume,
+    consumeAny,
     peek,
+    peekAny,
     bump,
+    bumpAny,
     resetKey,
+    resetKeyAny,
     __clearAllForTest,
 } from "../utils/rate-limit";
 
@@ -50,4 +54,17 @@ test("resetKey 清空计数，窗口过期后自动重置", async () => {
 
     await new Promise((resolve) => setTimeout(resolve, 70));
     assert.equal(consume("k2", 50, 1).allowed, true);
+});
+
+test("未开启 RATE_LIMIT_SHARED 时 *Any 走内存限流（与同步版本行为一致）", async () => {
+    delete process.env.RATE_LIMIT_SHARED;
+
+    assert.equal((await consumeAny("any-1", 60_000, 2)).remaining, 1);
+    assert.equal((await consumeAny("any-1", 60_000, 2)).allowed, true);
+    assert.equal((await consumeAny("any-1", 60_000, 2)).allowed, false);
+
+    await bumpAny("any-login", 60_000);
+    assert.equal((await peekAny("any-login", 1)).allowed, false);
+    await resetKeyAny("any-login");
+    assert.equal((await peekAny("any-login", 1)).allowed, true);
 });

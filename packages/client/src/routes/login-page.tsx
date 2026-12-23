@@ -1,4 +1,4 @@
-import React, { useContext, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { authLogin, authSignup } from "../api/api";
@@ -6,6 +6,7 @@ import { connectSocket } from "../api/socket";
 import { LangSwitch } from "../components/lang-switch";
 import { AuthContext, SocketContext } from "../context";
 import { useLang } from "../i18n";
+import env from "../utils/env";
 
 /* 登录页：结构与视觉对齐论文原型 demo/index.html，逻辑接真实后端 */
 export const LoginPage = () => {
@@ -20,8 +21,35 @@ export const LoginPage = () => {
     const [password, setPassword] = useState("");
     const [firstName, setFirstName] = useState("");
     const [className, setClassName] = useState("");
+    const [classOptions, setClassOptions] = useState<string[]>([]);
+    const [customClass, setCustomClass] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
+
+    /* 注册时拉取已有班级，学生从下拉里选班；没有合适选项时可切到手动填写 */
+    useEffect(() => {
+        if (mode !== "register" || role !== "student") return;
+        let active = true;
+        fetch(env.API_URL + "/api/auth/classes", { credentials: "include" })
+            .then((res) => res.json())
+            .then((data) => {
+                if (!active) return;
+                if (data?.success && Array.isArray(data.classes)) {
+                    setClassOptions(
+                        data.classes.filter(
+                            (name: unknown): name is string =>
+                                typeof name === "string" && !!name.trim()
+                        )
+                    );
+                }
+            })
+            .catch(() => {
+                /* 拉取失败时保留手动输入 */
+            });
+        return () => {
+            active = false;
+        };
+    }, [mode, role]);
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -144,7 +172,9 @@ export const LoginPage = () => {
                                 </label>
                                 <input
                                     type="text"
+                                    name="firstName"
                                     className="input-field"
+                                    aria-label={t("login.name")}
                                     placeholder={t("login.namePh")}
                                     value={firstName}
                                     onChange={(e) => setFirstName(e.target.value)}
@@ -157,13 +187,61 @@ export const LoginPage = () => {
                                 <label className="input-label">
                                     {t("login.classLabel")}
                                 </label>
-                                <input
-                                    type="text"
-                                    className="input-field"
-                                    placeholder={t("login.classPh")}
-                                    value={className}
-                                    onChange={(e) => setClassName(e.target.value)}
-                                />
+                                {classOptions.length > 0 && !customClass ? (
+                                    <select
+                                        className="input-field"
+                                        name="className"
+                                        aria-label={t("login.classLabel")}
+                                        value={className}
+                                        onChange={(e) => {
+                                            const value = e.target.value;
+                                            if (value === "__other__") {
+                                                setCustomClass(true);
+                                                setClassName("");
+                                                return;
+                                            }
+                                            setClassName(value);
+                                        }}
+                                    >
+                                        <option value="">
+                                            {t("login.classSelectPh")}
+                                        </option>
+                                        {classOptions.map((name) => (
+                                            <option value={name} key={name}>
+                                                {name}
+                                            </option>
+                                        ))}
+                                        <option value="__other__">
+                                            {t("login.classOther")}
+                                        </option>
+                                    </select>
+                                ) : (
+                                    <>
+                                        <input
+                                            type="text"
+                                            className="input-field"
+                                            name="className"
+                                            aria-label={t("login.classLabel")}
+                                            placeholder={t("login.classPh")}
+                                            value={className}
+                                            onChange={(e) =>
+                                                setClassName(e.target.value)
+                                            }
+                                        />
+                                        {classOptions.length > 0 && (
+                                            <button
+                                                type="button"
+                                                className="btn btn-text"
+                                                onClick={() => {
+                                                    setCustomClass(false);
+                                                    setClassName("");
+                                                }}
+                                            >
+                                                {t("login.classSelectPh")}
+                                            </button>
+                                        )}
+                                    </>
+                                )}
                             </div>
                         )}
 
@@ -182,6 +260,12 @@ export const LoginPage = () => {
                             <input
                                 type="text"
                                 className="input-field"
+                                name="username"
+                                aria-label={
+                                    role === "teacher"
+                                        ? t("login.usernameTeacher")
+                                        : t("login.username")
+                                }
                                 placeholder={
                                     role === "teacher"
                                         ? t("login.usernameTeacherPh")
@@ -200,6 +284,8 @@ export const LoginPage = () => {
                             <input
                                 type="password"
                                 className="input-field"
+                                name="password"
+                                aria-label={t("login.password")}
                                 placeholder="••••••••"
                                 value={password}
                                 autoComplete={

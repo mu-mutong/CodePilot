@@ -11,7 +11,9 @@ import {
     apiDeleteResponse,
     apiInitFollowUp,
     apiInitResponse,
+    apiGetBookmarks,
     apiRecentResponses,
+    apiSetBookmark,
     apiSetFeedback,
     authLogout,
 } from "../api/api";
@@ -20,6 +22,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { Dictionary, Lang, useLang } from "../i18n";
 import { LangSwitch } from "./lang-switch";
+import { LearningPanel, QuestionHint } from "./learning-panel";
 import { DisclaimerComponent } from "./utils/disclaimer";
 
 /* =========================================================================
@@ -217,6 +220,9 @@ export const CodePilotAssistant = () => {
     });
     /** 每个轮次卡内追问框的草稿（受控），推荐问题点击后写到这里 */
     const [drafts, setDrafts] = useState<Record<string, string>>({});
+    const [bookmarks, setBookmarks] = useState<Record<string, boolean>>({});
+    const [bookmarkBusy, setBookmarkBusy] = useState("");
+    const [bookmarkVersion, setBookmarkVersion] = useState(0);
     const [toast, setToast] = useState("");
 
     const toastTimer = useRef<number | null>(null);
@@ -313,6 +319,52 @@ export const CodePilotAssistant = () => {
         // 只在拿到 token（登录状态确定）时还原一次，切语言不重新拉
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [context?.token]);
+
+    /* 收藏状态：登录后拉一次，用于在回答下方显示已收藏 */
+    useEffect(() => {
+        const token = context?.token;
+        if (!token) return;
+        let alive = true;
+        apiGetBookmarks(token)
+            .then((res) => res.json())
+            .then((data) => {
+                if (!alive || !data?.success || !Array.isArray(data.bookmarks)) return;
+                const map: Record<string, boolean> = {};
+                data.bookmarks.forEach((b: any) => {
+                    if (b?.id) map[String(b.id)] = true;
+                });
+                setBookmarks(map);
+            })
+            .catch(() => {});
+        return () => {
+            alive = false;
+        };
+    }, [context?.token]);
+
+    const toggleBookmark = useCallback(
+        async (round: Round) => {
+            const token = context?.token;
+            if (!token || round.reply || bookmarkBusy === round.id) return;
+            const next = !bookmarks[round.id];
+            setBookmarkBusy(round.id);
+            try {
+                const res = await apiSetBookmark(token, round.id, next);
+                const data = await res.json().catch(() => ({}));
+                if (res.ok && data?.success) {
+                    setBookmarks((prev) => ({ ...prev, [round.id]: next }));
+                    setBookmarkVersion((v) => v + 1);
+                    showToast(t(next ? "thread.bookmarked" : "thread.unbookmarked"));
+                } else {
+                    showToast(t("thread.bookmarkFailed"));
+                }
+            } catch (err) {
+                showToast(t("thread.bookmarkFailed"));
+            } finally {
+                setBookmarkBusy("");
+            }
+        },
+        [context?.token, bookmarks, bookmarkBusy, showToast, t]
+    );
 
     /* 一个统一的 codex 监听：按 componentId 分发给对应轮次 */
     useEffect(() => {
@@ -1412,6 +1464,24 @@ export const CodePilotAssistant = () => {
 
                     {round.finished && (
                         <>
+                            {!round.reply && (
+                                <div className="round-bookmark-row">
+                                    <button
+                                        type="button"
+                                        className={
+                                            "btn-chip round-bookmark-btn" +
+                                            (bookmarks[round.id] ? " is-active" : "")
+                                        }
+                                        aria-pressed={!!bookmarks[round.id]}
+                                        disabled={bookmarkBusy === round.id}
+                                        onClick={() => toggleBookmark(round)}
+                                    >
+                                        {bookmarks[round.id]
+                                            ? t("thread.bookmarkedBtn")
+                                            : t("thread.bookmarkBtn")}
+                                    </button>
+                                </div>
+                            )}
                             <StarRating
                                 label={
                                     round.entry === "diag"
@@ -1574,6 +1644,12 @@ export const CodePilotAssistant = () => {
                             {t("panel.entryNote")}
                         </div>
                     </div>
+
+                    <LearningPanel
+                        token={context?.token}
+                        lang={lang}
+                        refreshKey={bookmarkVersion}
+                    />
 
                     <div
                         className="surface-card"
@@ -1844,6 +1920,10 @@ export const CodePilotAssistant = () => {
                                                 submitTop(entry);
                                             }
                                         }}
+                                    />
+                                    <QuestionHint
+                                        value={inputs[entry]}
+                                        lang={lang}
                                     />
 
                                     <div

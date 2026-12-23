@@ -4,6 +4,7 @@ import { v4 as uuid } from "uuid";
 
 import { ResponseModel } from "../models/response";
 import { IUser, UserModel } from "../models/user";
+import { buildTrendSeries, dateKey, shiftDateKey } from "../utils/analytics";
 import { verifyUser } from "../utils/strategy";
 import { isValidBaseResponseType, ownsResponse } from "../utils/ownership";
 
@@ -174,6 +175,7 @@ const formatRecord = (r: any) => {
         followUps,
         feedback: r?.feedback || {},
         finished: !!r.finished,
+        bookmarked: !!r.bookmarked,
     };
 };
 
@@ -268,6 +270,122 @@ responseRouter.get("/latest", verifyUser, async (req, res, next) => {
         hasMore,
         success: true,
     });
+});
+
+/* 学生个人学习档案：自己的回答统计（类型分布、评分、活跃天数、最近 7 天趋势） */
+responseRouter.get("/stats", verifyUser, async (req, res, next) => {
+    const userId = String((req.user as IUser)._id);
+    try {
+        const docs = await ResponseModel.find({ userId, finished: true })
+            .select("type time feedback.rating")
+            .lean()
+            .exec();
+
+        const byType: Record<string, number> = {};
+        const days = new Set<string>();
+        let ratedCount = 0;
+        let ratingSum = 0;
+        let lowCount = 0;
+        (docs as any[]).forEach((d) => {
+            byType[d.type] = (byType[d.type] || 0) + 1;
+            const rating = Number(d.feedback?.rating);
+            if (rating >= 1) {
+                ratedCount += 1;
+                ratingSum += rating;
+                if (rating <= 2) lowCount += 1;
+            }
+            const key = dateKey(d.time);
+            if (key) days.add(key);
+        });
+
+        const today = dateKey(new Date());
+        const weekFrom = shiftDateKey(today, -6);
+        const recent = buildTrendSeries(
+            (docs as any[]).map((d) => ({ time: d.time, userId })),
+            weekFrom,
+            today
+        );
+
+        res.json({
+            success: true,
+            stats: {
+                total: docs.length,
+                byType,
+                ratedCount,
+                avgRating: ratedCount
+                    ? Math.round((ratingSum / ratedCount) * 100) / 100
+                    : 0,
+                lowCount,
+                activeDays: days.size,
+                recent,
+            },
+        });
+    } catch (error: any) {
+        console.error("student stats failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "student stats failed" });
+    }
+});
+
+/* 学生的收藏列表（按时间倒序，最多 50 条） */
+responseRouter.get("/bookmarks", verifyUser, async (req, res, next) => {
+    const userId = String((req.user as IUser)._id);
+    try {
+        const docs = await ResponseModel.find({ userId, bookmarked: true })
+            .sort({ time: -1 })
+            .limit(50)
+            .lean()
+            .exec();
+        res.json({
+            success: true,
+            bookmarks: (docs as any[])
+                .filter((r) => hasContent(r?.data?.response))
+                .map((r) => ({
+                    id: String(r._id),
+                    time: r.time,
+                    type: r.type,
+                    question:
+                        typeof r?.data?.question === "string"
+                            ? r.data.question
+                            : "",
+                    response: slimResponse(r?.data?.response),
+                    feedback: r?.feedback || {},
+                    bookmarked: true,
+                })),
+        });
+    } catch (error: any) {
+        console.error("load bookmarks failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "load bookmarks failed" });
+    }
+});
+
+/* 收藏 / 取消收藏自己的某一轮记录 */
+responseRouter.post("/:id/bookmark", verifyUser, async (req, res, next) => {
+    const userId = (req.user as IUser)._id;
+    const id = String(req.params.id || "");
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ success: false, message: "invalid id" });
+        return;
+    }
+    if (!(await ownsResponse(userId, id))) {
+        res.status(403).json({ success: false, message: "forbidden" });
+        return;
+    }
+    try {
+        const bookmarked = req.body?.bookmarked !== false;
+        const updated = await ResponseModel.findByIdAndUpdate(
+            id,
+            { $set: { bookmarked, bookmarkedAt: bookmarked ? new Date() : null } },
+            { new: true }
+        ).exec();
+        if (!updated) {
+            res.status(404).json({ success: false, message: "not found" });
+            return;
+        }
+        res.json({ success: true, id, bookmarked: !!updated.bookmarked });
+    } catch (error: any) {
+        console.error("bookmark failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "bookmark failed" });
+    }
 });
 
 /* 删除一轮记录（主记录及其独立子记录）；只能删自己的 */

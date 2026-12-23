@@ -26,14 +26,16 @@ All three entries support **in-card follow-ups**: a follow-up is grouped with it
 - Code cards, pseudocode cards and the "code asked about" card have a one-click **Copy** button; the quick sample in Code Reading / Error Diagnosis can be sent straight to the editor
 - The code editor is a lazy-loaded, lightweight **CodeMirror 6** (C highlighting, line numbers, bracket matching); it is not part of the initial bundle
 - History supports **keyword search** (questions, answers, code and line notes), **loading older records** (cursor pagination), per-round **Markdown export** and per-round **delete** (together with its follow-ups)
-- Admins and teachers get a **teaching dashboard** (`/dashboard`): active users, answer-type distribution, **high- and low-rated answers** (up to 3 each for 4–5 stars and 1–2 stars, filterable by date range and class, with a one-click export of everything), **frequent question topics** (defaults to the last 7 days; switch to monthly or pick custom start/end dates, and filter by class — AI cleans student questions and distils a few knowledge points, usually around 3 and floating with the data, never showing raw questions), sensitive-question alerts handling and CSV export; admins also get a "Teachers & classes" card at the bottom to assign classes to teacher accounts
+- Admins and teachers get a **teaching dashboard** (`/dashboard`): active users, answer-type distribution, **high- and low-rated answers** (up to 3 each for 4–5 stars and 1–2 stars, filterable by date range and class, with a one-click export of everything), **frequent question topics** (defaults to the last 7 days; switch to monthly or pick custom start/end dates, and filter by class — AI cleans student questions and distils a few knowledge points, usually around 3 and floating with the data, never showing raw questions), sensitive-question alerts handling and CSV export; admins also get class management (create / rename / delete) and a "Teachers & classes" card to assign classes to teacher accounts. The dashboard also offers a daily usage trend (with previous-period comparison), student drill-down, a one-click weekly report (Markdown download), frequent-topic editing (rename / pin / delete / merge / add), alert level filtering with category counts, and reply-text display plus teacher notes on high/low-rated answers
 - **Sign out** sits in the top-right corner: it clears the local session, disconnects the socket and returns to the login page, and the server revokes that device's refresh token
 - Keyboard accessible (Enter / Space toggles rounds, entries and suggested follow-ups; star ratings are buttons) and responsive on mobile
 
 ### Accounts and roles (student / teacher / admin)
 
 - The login / sign-up page has a **Student** / **Teacher** switch at the top; signing in through the wrong portal is rejected with a hint to switch (`RoleMismatch`), and the check runs only after the password is verified so role information never leaks to someone guessing passwords
-- Students must give a **class** when signing up (for example `2023 class 1`, required, up to 50 characters); teachers give none and start with no classes — an admin assigns them in the dashboard's "Teachers & classes" card (several classes allowed, separated by commas / semicolons / newlines, up to 20)
+- Students pick a **class** when signing up: a dropdown lists existing classes (maintained in the admin "Class management" card or created automatically on sign-up) with an "Other class" option for manual entry (required, up to 50 characters); teachers give none and start with no classes — an admin assigns them in the dashboard's "Teachers & classes" card (several classes allowed, separated by commas / semicolons / newlines, up to 20)
+- **Personal model API key**: teachers and administrators can configure their own DeepSeek key in the "Personal model API key" card (AES-256-GCM encrypted, masked preview only, connectivity test and removal); their generation and topic distillation prefer the personal key and fall back to the platform key
+- **Student side**: the workspace left panel shows "My learning profile" (total answers, active days, ratings, frequent types and a 7-day trend) and "My bookmarks" (☆ button under each answer); typing a question gives gentle hints for short, off-topic or sensitive content without blocking submission
 - Dashboard data is narrowed by role: admins see the whole school by default and can switch to one class; teachers only see students in the classes assigned to them (active users, answer types, high/low-rated answers, frequent topics, sensitive alerts), and requesting a class they were not assigned returns 403
 - Admin accounts cannot self-register (sign-up only accepts `student` / `teacher`): register a student or teacher account, then set its `role` to `admin` in the database (or promote it with `POST /api/admin/update-user-role` from an existing admin)
 - The legacy `user` role keeps working: it counts as the student portal at login and as a student in dashboard statistics
@@ -299,6 +301,10 @@ Afterwards an existing admin can also call `POST /api/admin/update-user-role` (`
 | `JWT_SECRET` | Separate JWT signing secret, **at least 16 characters and different from `SESSION_EXPIRY`**; missing or invalid values stop startup |
 | `CODEX_FIRST_TOKEN_TIMEOUT_MS` / `CODEX_TOTAL_TIMEOUT_MS` | First-token / total timeout for streaming model calls (ms, optional, default 20000 / 45000) |
 | `BASE_URL` | Model endpoint, defaults to `https://api.deepseek.com` |
+| `DEEPSEEK_MODEL` | Default platform model name (default `deepseek-flash`); change the model only here |
+| `MODEL_KEY_SECRET` | Master secret for personal API-key encryption (optional; falls back to `JWT_SECRET`; do not rotate casually after keys are saved) |
+| `METRICS_TOKEN` | Access token for `/metrics` (optional; requires `Authorization: Bearer <token>` when set) |
+| `RATE_LIMIT_SHARED` | Set to `1` to store rate-limit counters in MongoDB (`rate_limits`) for multi-instance deployments; in-memory by default |
 | `SESSION_EXPIRY` | Session lifetime (seconds) |
 | `REFRESH_TOKEN_EXPIRY` | Refresh-token lifetime (seconds) |
 | `REFRESH_TOKEN_SECRET` / `COOKIE_SECRET` | Refresh-token / cookie signing secrets — replace them with random strings |
@@ -457,7 +463,7 @@ The hook takes effect as soon as the repository is cloned, with no extra setup. 
 - There is no `fix-code-reply` on the back end, so a follow-up in Error Diagnosis is handled as a new diagnosis. The front end still groups it inside the same round window and writes its rating against its own record id.
 - Only npm installation is supported. The original `yarn.lock` was syntactically broken (yarn failed at line 10079 with `Invalid value type`) and has been removed from the repository, and `lerna.json` now sets `npmClient: "npm"`; yarn would bypass `package-lock.json` and resolve a fresh set of versions, so reproducibility is not guaranteed.
 - `utils/env.ts` treats `OPENAI_ORG_ID` as required even though the DeepSeek API does not need it; leave it empty in the template and do not delete the line.
-- The front end only has a local development setup; the production build and deployment (CSP, caching, reverse proxy) are not configured yet.
+- Production samples are provided in `deploy/nginx.conf` (HTTPS, CSP and security headers) and `docker-compose.yml`; replace the domain, certificate and secrets before going live. Socket concurrency counters remain per process, so multi-instance deployments need sticky sessions in Nginx.
 
 ---
 
@@ -468,15 +474,17 @@ The hook takes effect as soon as the repository is cloned, with no extra setup. 
 ```bash
 npm test               # run the server and client unit tests
 npm run check:secrets  # scan git-tracked files for likely secrets
+npm run lint           # root ESLint check (0 errors; legacy items appear as warnings)
+npm run test:e2e       # Playwright end-to-end smoke (server and client preview must be running; E2E_BASE_URL overrides the address)
 ```
 
-- Server tests live in `packages/server/tests`: parser fallbacks (`parsers.test.ts`), in-memory rate limiting (`rate-limit.test.ts`), response ownership and type whitelist (`ownership.test.ts`), frequent-topic date ranges / cleaning / prompt and result parsing (`frequent-topics.test.ts`), account roles, classes and login portals (`accounts.test.ts`), and dashboard class-scope resolution and cache keys (`class-scope.test.ts`).
-- Client tests live in `packages/client/tests`: answer text escaping/rendering (`text.test.ts`), history restoration (`history.test.ts`), Markdown export and search/merge (`export.test.ts`), and dashboard helpers, CSV (including the high/low export) and topic date ranges (`dashboard-utils.test.ts`).
+- Server tests live in `packages/server/tests`: parser fallbacks, in-memory/fallback rate limiting (`rate-limit.test.ts`), response ownership and type whitelist, frequent topics, account roles and class scope, plus the new key encryption/masking (`crypto.test.ts`), trend/reply extraction (`analytics.test.ts`) and metrics (`metrics.test.ts`) suites — 37 tests in total.
+- Client tests live in `packages/client/tests`: answer text escaping/rendering, history restoration, Markdown export and search/merge, dashboard helpers and CSV (including the reply-text column), weekly-report Markdown, period-over-period percentage and question-hint rules (`question-hint.test.ts`) — 26 tests in total.
 - Tests use Node's built-in `node:test` with ts-node for TypeScript; no extra test framework is needed, and the unit tests do not connect to MongoDB or call the model API.
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs three jobs on pushes to `main` and on pull requests: secret scan, server (`tsc --noEmit` + `npm test --workspace server`), and client (`tsc --noEmit` + `npm test --workspace client` + `npm run build --workspace client`).
+`.github/workflows/ci.yml` runs five jobs on pushes to `main` and on pull requests: secret scan, ESLint, server (`tsc --noEmit` + unit tests), client (`tsc --noEmit` + unit tests + production build), and Playwright end-to-end smoke (with a MongoDB service container, covering login, sign-up with class selection, reaching the dashboard and question hints). Server coverage can be viewed with `npm run test:coverage --workspace server` (Node built-in coverage).
 
 ---
 

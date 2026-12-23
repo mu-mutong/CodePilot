@@ -66,6 +66,9 @@ export interface IResponse extends mongoose.Document {
     finished: boolean;
     tags: Array<string>;
     canUseInResearch: boolean;
+    /* 学生收藏（错题本/收藏夹）：收藏后在工作区的学习档案里能看到 */
+    bookmarked?: boolean;
+    bookmarkedAt?: Date | null;
 }
 
 export const ResponseSchema = new Schema({
@@ -116,6 +119,14 @@ export const ResponseSchema = new Schema({
     canUseInResearch: {
         type: Boolean,
         default: false,
+    },
+    bookmarked: {
+        type: Boolean,
+        default: false,
+    },
+    bookmarkedAt: {
+        type: Date,
+        default: null,
     },
 });
 

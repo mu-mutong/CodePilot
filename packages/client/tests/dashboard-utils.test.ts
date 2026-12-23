@@ -7,6 +7,8 @@ import {
     toCsv,
     buildDashboardCsv,
     buildHighlightsCsv,
+    buildWeeklyReportMarkdown,
+    percentChange,
     defaultTopicRange,
     topicPresetRange,
     detectTopicPreset,
@@ -141,6 +143,7 @@ test("buildHighlightsCsv 按高分组与低分组导出，包含评分、评价�
                 rating: 5,
                 type: "ask-question-v2",
                 question: "return 0 有什么用？",
+                answer: "return 0 表示程序正常结束。\n\n例如主函数末尾写 return 0;",
                 reason: "讲得很清楚, 例子好",
                 username: "lin",
                 firstName: "林",
@@ -166,10 +169,10 @@ test("buildHighlightsCsv 按高分组与低分组导出，包含评分、评价�
     assert.ok(csv.startsWith("\uFEFF"));
     assert.equal(
         lines[0],
-        "group,rating,type,question,comment,username,name,class,time"
+        "group,rating,type,question,answer,comment,note,username,name,class,time"
     );
     assert.ok(
-        lines[1].startsWith("high,5,ask-question-v2,return 0 有什么用？,")
+        lines[1].startsWith("high,5,ask-question-v2,return 0 有什么用？,\"return 0 表示程序正常结束。")
     );
     assert.ok(lines[1].includes('"讲得很清楚, 例子好"'));
     assert.ok(lines[1].includes("lin,林 同学,2023 级 1 班"));
@@ -185,6 +188,105 @@ test("buildHighlightsCsv 只有表头时也能正常导出", () => {
     assert.equal(lines.length, 1);
     assert.equal(
         lines[0],
-        "group,rating,type,question,comment,username,name,class,time"
+        "group,rating,type,question,answer,comment,note,username,name,class,time"
     );
+});
+
+test("percentChange 计算较上期变化，上期为 0 返回 null", () => {
+    assert.equal(percentChange(12, 10), 20);
+    assert.equal(percentChange(8, 10), -20);
+    assert.equal(percentChange(10, 10), 0);
+    assert.equal(percentChange(5, 0), null);
+    assert.equal(percentChange(0, 0), null);
+});
+
+test("buildWeeklyReportMarkdown 输出核心指标、趋势、高分低分回复正文与预警", () => {
+    const md = buildWeeklyReportMarkdown({
+        range: { from: "2026-12-15", to: "2026-12-22" },
+        class: "2023 级 1 班",
+        generatedAt: "2026-12-22T08:00:00.000Z",
+        summary: {
+            total: 30,
+            activeStudents: 6,
+            rated: 10,
+            avgRating: 4.2,
+            low: 2,
+            high: 7,
+            pendingAlerts: 1,
+            highAlerts: 0,
+        },
+        buckets: { ask: 20, read: 6, diag: 3, other: 1 },
+        days: [{ date: "2026-12-15", responses: 5, students: 3 }],
+        topStudents: [{ username: "lin", name: "林 同学", className: "2023 级 1 班", count: 12 }],
+        highlights: {
+            high: [
+                {
+                    id: "h1",
+                    rating: 5,
+                    type: "ask-question-v2",
+                    question: "return 0 有什么用？",
+                    answer: "return 0 表示程序正常结束。",
+                    reason: "讲得清楚",
+                    username: "lin",
+                },
+            ],
+            low: [
+                {
+                    id: "l1",
+                    rating: 1,
+                    type: "help-fix-code-v2",
+                    question: "为什么越界？",
+                    answer: "检查数组下标。",
+                    username: "chen",
+                },
+            ],
+        },
+        alerts: [
+            {
+                id: "a1",
+                category: "心理",
+                level: "high",
+                username: "chen",
+                question: "不想活了",
+            },
+        ],
+        topics: {
+            totalQuestions: 30,
+            uniqueQuestions: 20,
+            topics: [{ name: "指针", summary: "指针与地址", count: 8, pinned: true }],
+        },
+    });
+
+    assert.ok(md.startsWith("# CodePilot 教学周报"));
+    assert.ok(md.includes("2026-12-15 ~ 2026-12-22"));
+    assert.ok(md.includes("| 回答总数 | 30 |"));
+    assert.ok(md.includes("- 概念问答: 20"));
+    assert.ok(md.includes("| 2026-12-15 | 5 | 3 |"));
+    assert.ok(md.includes("1. lin (林 同学 · 2023 级 1 班) — 12 条回答"));
+    assert.ok(md.includes("1. 指针：指针与地址（8）"));
+    assert.ok(md.includes("学生评价: 讲得清楚"));
+    assert.ok(md.includes("回复: return 0 表示程序正常结束。"));
+    assert.ok(md.includes("[high] 心理 · chen: 不想活了"));
+
+    const en = buildWeeklyReportMarkdown(
+        {
+            range: { from: "2026-12-15", to: "2026-12-22" },
+            summary: {
+                total: 1,
+                activeStudents: 1,
+                rated: 1,
+                avgRating: 5,
+                low: 0,
+                high: 1,
+                pendingAlerts: 0,
+                highAlerts: 0,
+            },
+            buckets: { ask: 1, read: 0, diag: 0, other: 0 },
+            days: [],
+            topStudents: [],
+        },
+        "en"
+    );
+    assert.ok(en.startsWith("# CodePilot Weekly Teaching Report"));
+    assert.ok(en.includes("| Total answers | 1 |"));
 });

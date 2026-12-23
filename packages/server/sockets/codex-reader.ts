@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "async_hooks";
 
 import { streamCompletion } from "../utils/codex-stream";
+import { resolveUserModelKey } from "../utils/model-key";
 import type {
     ChatCompletionRequestMessage,
     IParsedResponse,
@@ -53,6 +54,10 @@ export const codexStreamReader = async (
 ): Promise<IResponse> => {
     let resTxt = "";
     const ctx = generationContext.getStore();
+    /* 管理员 / 教师若在设置里保存了个人 API Key，本次生成走自己的 Key */
+    const apiKey = ctx?.userId
+        ? await resolveUserModelKey(ctx.userId)
+        : undefined;
 
     const result = await streamCompletion(
         prompt,
@@ -65,7 +70,7 @@ export const codexStreamReader = async (
                 from,
             });
         },
-        { signal: ctx?.controller.signal }
+        { signal: ctx?.controller.signal, apiKey }
     );
 
     if (ctx) {

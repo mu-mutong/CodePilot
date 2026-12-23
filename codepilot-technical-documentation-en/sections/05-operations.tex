@@ -143,6 +143,20 @@ When a required variable is missing, the back end throws \code{... not set in .e
   \item Check with \code{mongosh --eval "db.runCommand({ping:1})"} or \code{netstat -ano | findstr :27017}.
 \end{itemize}
 
+\textbf{Enable authentication in production.} The bundled \code{docker-compose.yml} sample and local development run without database authentication, which is only suitable for a trusted classroom intranet. If the database port may be reachable from outside, enable access control in MongoDB:
+
+\begin{enumerate}
+  \item Set \code{security.authorization: enabled} in \code{mongod.conf} and restart.
+  \item Create an application account with \code{readWrite} on the \code{CodePilot} database, for example:
+\begin{lstlisting}[style=base]
+use CodePilot
+db.createUser({ user: "codepilot", pwd: "<strong-password>",
+  roles: [{ role: "readWrite", db: "CodePilot" }] })
+\end{lstlisting}
+  \item Change \code{MONGODB\_URI} to the authenticated connection string: \code{mongodb://\allowbreak codepilot:<password>@\allowbreak localhost:27017/\allowbreak CodePilot?authSource=CodePilot}.
+  \item With Docker Compose, set \code{MONGO\_\allowbreak INITDB\_\allowbreak ROOT\_\allowbreak USERNAME} / \code{MONGO\_\allowbreak INITDB\_\allowbreak ROOT\_\allowbreak PASSWORD} (or an init script for the application account) on the \code{mongo} service, and update \code{MONGODB\_URI} on the \code{server} service to the authenticated string above.
+\end{enumerate}
+
 \subsubsection{Data Migration}
 
 When upgrading from an older version (old records were stored under \code{users.responses}, and a student's class used to be kept in \code{lastName}), run the migration once:
@@ -212,7 +226,7 @@ pm2 startup
 \end{lstlisting}
 
 \begin{quote}
-In the current version the rate limiter, the Socket concurrency counters and the frequent-topic cache all live in process memory, so \textbf{a single instance is recommended}. For multiple instances, shared storage or session stickiness is required; see Section~\ref{sec:scaling}.
+Socket concurrency counters still live in process memory, so \textbf{a single instance is the safest choice}. For multiple instances, enable \code{RATE\_LIMIT\_SHARED=1} to share rate-limit counters and configure session stickiness in Nginx; see Section~\ref{sec:scaling}. The sample \code{docker-compose.yml} at the repository root can also be used.
 \end{quote}
 
 \subsubsection{Nginx Reverse Proxy (Optional)}
@@ -296,6 +310,7 @@ Every HTTP response carries an \code{x-request-id} response header, making it ea
   \item Use an external probe to request \code{/healthz} periodically and alert after repeated failures.
   \item Watch the duration and token usage in \code{generation} logs, as well as the number of \code{truncated} events.
   \item Watch the 429 / 5xx ratio and process memory usage.
+  \item \textbf{Prometheus metrics.} \code{GET /metrics} exposes Prometheus text format: HTTP request counts by method and status, cumulative request duration, 5xx count, model generations and failures by type, cumulative generation duration, alert count, process memory and uptime. When \code{METRICS\_TOKEN} is set, send \code{Authorization: Bearer <token>}. A scrape example is given below.
   \item PM2 built-in monitoring can be used: \code{pm2 status}, \code{pm2 logs codepilot-server}, \code{pm2 monit}.
 \end{itemize}
 
@@ -324,17 +339,13 @@ Pre-deployment snapshot & Before every upgrade & Database backup plus a record o
 
 \subsubsection{Database Backup Script}
 
+The repository ships \code{scripts/backup.sh}, configurable through \code{BACKUP\_DIR}, \code{MONGODB\_URI} and \code{RETENTION\_DAYS} (30 days by default):
+
 \begin{lstlisting}[style=base,language=bash]
-#!/bin/bash
-BACKUP_DIR="/backup/codepilot"
-DATE=$(date +%Y%m%d_%H%M%S)
-mkdir -p "$BACKUP_DIR"
-mongodump --db CodePilot --out "$BACKUP_DIR/$DATE"
-tar -czf "$BACKUP_DIR/codepilot_$DATE.tar.gz" -C "$BACKUP_DIR/$DATE" .
-rm -rf "$BACKUP_DIR/$DATE"
-find "$BACKUP_DIR" -name "codepilot_*.tar.gz" -mtime +30 -delete
-echo "Backup completed: codepilot_$DATE.tar.gz"
+BACKUP_DIR=/backup/codepilot MONGODB_URI="mongodb://localhost:27017/CodePilot" ./scripts/backup.sh
 \end{lstlisting}
+
+It runs \code{mongodump}, compresses to \code{codepilot\_<timestamp>.tar.gz}, prunes expired archives and exits non-zero on failure. \code{packages/server/scripts/archive-old-responses.ts} is an example for archiving and pruning responses older than a given number of days (back up first).
 
 Cron example (daily at 02:00):
 
@@ -394,11 +405,11 @@ After restoring, restart the back end and verify with \code{/healthz}; if an old
   \item \textbf{Front-end chunking.} The CodeMirror editor is loaded on demand (about 429.75 KiB in the production build, 140.79 KiB gzipped), while the initial main bundle is about 360.85 KiB (105.82 KiB gzipped) and the stylesheet about 69.71 KiB (12.93 KiB gzipped).
   \item \textbf{Caching.} Frequent question topics are cached for 10 minutes per ``range + language + class scope'', with at most 40 entries; concurrent requests for the same key are merged into one model call.
   \item \textbf{Dashboard queries.} Class scope is resolved once per request by looking up student IDs for the class list; every query then uses \code{userId: \{\$in: userIds\}}, which stays selective as the class list grows.
-  \item \textbf{Rate limiting.} The in-memory rate limiter expires by window and is swept periodically, suitable for single-process deployment.
+  \item \textbf{Rate limiting.} The in-memory limiter expires by window and is swept periodically, suitable for a single process. With \code{RATE\_LIMIT\_SHARED=1}, login-failure counters and HTTP limits move to the MongoDB \code{rate\_limits} collection (with a TTL index on \code{resetAt}), sharing quotas across instances.
   \item \textbf{Scaling notes.} For multiple instances, the following is required:
   \begin{enumerate}
     \item enable IP-based session stickiness (\code{ip\_hash}) in Nginx or connect a Socket.IO Redis adapter so that the handshake and events of one connection reach the same instance;
-    \item replace the in-memory rate limiter and frequent-topic cache with shared storage (such as Redis), or accept per-instance rate limits;
+    \item enable \code{RATE\_LIMIT\_SHARED=1} to share rate-limit counters (socket concurrency counters remain per instance);
     \item share the same MongoDB across instances.
   \end{enumerate}
 \end{itemize}
@@ -475,3 +486,17 @@ curl http://localhost:30001/healthz
   \item Issue reporting: submit through repository issues with the time, symptom, request ID and relevant logs (do not paste API keys or \code{.env} contents).
   \item Emergencies: preserve the logs first; if necessary stop the service and restore from the most recent backup.
 \end{itemize}
+
+\subsubsection{Prometheus Scrape Example}
+
+\begin{lstlisting}[style=base]
+scrape_configs:
+  - job_name: codepilot
+    metrics_path: /metrics
+    authorization:
+      credentials: <METRICS_TOKEN if set>
+    static_configs:
+      - targets: ["127.0.0.1:30001"]
+\end{lstlisting}
+
+If \code{METRICS\_TOKEN} is not set, remove the \code{authorization} block.

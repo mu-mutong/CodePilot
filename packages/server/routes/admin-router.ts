@@ -2,16 +2,31 @@ import express from "express";
 import mongoose from "mongoose";
 
 import { AlertModel } from "../models/alert";
+import { ClassModel } from "../models/class";
 import { ResponseModel } from "../models/response";
+import { TopicDigestModel } from "../models/topic-digest";
 import { IUser, UserModel } from "../models/user";
-import { getFrequentTopics } from "../services/frequent-topics";
+import {
+    getFrequentTopics,
+    updateFrequentTopics,
+    type TopicAction,
+} from "../services/frequent-topics";
 import {
     isStaffRole,
     normalizeClassList,
     normalizeClassName,
 } from "../utils/accounts";
+import { buildTrendSeries, bucketOfType, extractReplyText, shiftDateKey } from "../utils/analytics";
 import { resolveScopeClasses, scopeCacheKey } from "../utils/class-scope";
+import { createModelClient, MODEL_NAME } from "../utils/codex";
+import {
+    decryptSecret,
+    encryptSecret,
+    maskApiKey,
+    normalizeModelApiKey,
+} from "../utils/crypto";
 import { normalizeDateRange } from "../utils/frequent-topics";
+import { resolveUserModelKey } from "../utils/model-key";
 import { requireStaff, verifyUser } from "../utils/strategy";
 
 export const adminRouter = express.Router();
@@ -72,6 +87,42 @@ const classForbidden = (res: any) =>
 const cleanQuestion = (value: unknown, maxLength: number = 240): string => {
     if (typeof value !== "string") return "";
     return value.replace(/\s+/g, " ").trim().slice(0, maxLength);
+};
+
+/** 管理员/教师个人 API Key：解密失败返回 undefined，自动回退平台 Key */
+const staffApiKey = (user: IUser): string | undefined => {
+    const encrypted = (user as any)?.modelApiKey;
+    if (!encrypted) return undefined;
+    return decryptSecret(String(encrypted)) || undefined;
+};
+
+/** 班级目录：Class 集合 + 历史数据里学生填过的班级，去重排序 */
+const listAllClassNames = async (): Promise<string[]> => {
+    const [docs, legacy] = await Promise.all([
+        ClassModel.find({}).select("name").lean().exec(),
+        UserModel.distinct("className", { className: { $ne: "" } }),
+    ]);
+    return Array.from(
+        new Set([
+            ...docs.map((d: any) => String(d.name || "")),
+            ...legacy.map((n: any) => String(n || "")),
+        ])
+    )
+        .map((n) => n.replace(/\s+/g, " ").trim())
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b));
+};
+
+/** 教师可操作的班级范围：管理员未指定班级时可操作全部；教师仅自己班级 */
+const canManageClass = (
+    user: IUser,
+    className: string
+): boolean => {
+    if (user.role === "admin") return true;
+    if (user.role === "teacher") {
+        return normalizeClassList((user as any).classes).includes(className);
+    }
+    return false;
 };
 
 adminRouter.post("/update-user-role", async (req, res, next) => {
@@ -1216,6 +1267,10 @@ adminRouter.get("/frequent-topics", async (req, res, next) => {
             refresh,
             userIds: resolved.scope.userIds,
             scopeKey: scopeCacheKey(resolved.scope.classes),
+            classTag: resolved.scope.classes
+                ? resolved.scope.classes[0] || ""
+                : "",
+            apiKey: staffApiKey(user),
         });
         res.json({
             success: true,
@@ -1252,6 +1307,10 @@ adminRouter.get("/alerts", async (req, res) => {
             req.query.handled === undefined
                 ? undefined
                 : req.query.handled === "true";
+        const level =
+            req.query.level === "high" || req.query.level === "medium"
+                ? req.query.level
+                : "";
         const limit = Math.min(
             parseInt(String(req.query.limit || "50"), 10) || 50,
             200
@@ -1260,8 +1319,9 @@ adminRouter.get("/alerts", async (req, res) => {
         const scopeFilter = scopeUserFilter(resolved.scope);
         const filter: any = { ...scopeFilter };
         if (handled !== undefined) filter.handled = handled;
+        if (level) filter.level = level;
 
-        const [alerts, pending, high] = await Promise.all([
+        const [alerts, pending, high, medium, byCategoryRows] = await Promise.all([
             AlertModel.find(filter).sort({ time: -1 }).limit(limit).lean(),
             AlertModel.countDocuments({ ...scopeFilter, handled: false }),
             AlertModel.countDocuments({
@@ -1269,6 +1329,17 @@ adminRouter.get("/alerts", async (req, res) => {
                 handled: false,
                 level: "high",
             }),
+            AlertModel.countDocuments({
+                ...scopeFilter,
+                handled: false,
+                level: "medium",
+            }),
+            AlertModel.aggregate([
+                { $match: { ...scopeFilter, handled: false } },
+                { $group: { _id: "$category", count: { $sum: 1 } } },
+                { $sort: { count: -1 } },
+                { $limit: 20 },
+            ]),
         ]);
 
         res.json({
@@ -1292,7 +1363,15 @@ adminRouter.get("/alerts", async (req, res) => {
                 handledAt: a.handledAt,
                 note: a.note,
             })),
-            counts: { pending, high },
+            counts: {
+                pending,
+                high,
+                medium,
+                byCategory: (byCategoryRows || []).map((row: any) => ({
+                    category: row._id || "待归类",
+                    count: Number(row.count) || 0,
+                })),
+            },
         });
     } catch (error: any) {
         console.error("load alerts failed:", error?.message || error);
@@ -1392,9 +1471,9 @@ adminRouter.get("/classes", async (req, res) => {
         const rows = await UserModel.distinct("className", {
             className: { $ne: "" },
         });
-        const classes = normalizeClassList(rows).sort((a, b) =>
-            a.localeCompare(b)
-        );
+        const classes = Array.from(
+            new Set([...(await listAllClassNames()), ...normalizeClassList(rows)])
+        ).sort((a, b) => a.localeCompare(b));
         res.json({ success: true, classes, scope: "all" });
     } catch (error: any) {
         console.error("load classes failed:", error?.message || error);
@@ -1421,7 +1500,7 @@ adminRouter.get("/teachers", async (req, res) => {
                 .sort({ username: 1 })
                 .lean()
                 .exec(),
-            UserModel.distinct("className", { className: { $ne: "" } }),
+            listAllClassNames(),
         ]);
 
         res.json({
@@ -1433,9 +1512,7 @@ adminRouter.get("/teachers", async (req, res) => {
                 lastName: t.lastName || "",
                 classes: normalizeClassList(t.classes),
             })),
-            classes: normalizeClassList(classRows).sort((a, b) =>
-                a.localeCompare(b)
-            ),
+            classes: classRows,
         });
     } catch (error: any) {
         console.error("load teachers failed:", error?.message || error);
@@ -1485,6 +1562,22 @@ adminRouter.post("/update-user-classes", async (req, res) => {
         const clean = normalizeClassList(classes);
         target.classes = clean;
         await target.save();
+
+        /* 分配班级时同步补建班级实体，保证班级目录完整 */
+        await Promise.all(
+            clean.map((name) =>
+                ClassModel.updateOne(
+                    { name },
+                    {
+                        $setOnInsert: {
+                            name,
+                            createdBy: user.username || "admin",
+                        },
+                    },
+                    { upsert: true }
+                ).exec()
+            )
+        );
 
         res.json({
             success: true,
@@ -1588,7 +1681,7 @@ adminRouter.get("/feedback-highlights", async (req, res) => {
             users.map((u: any) => [String(u._id), u])
         );
 
-        const shape = (doc: any) => {
+        const shape = (doc: any, replyLimit: number = 8000) => {
             const u = byId.get(String(doc.userId || ""));
             return {
                 id: String(doc._id),
@@ -1600,6 +1693,12 @@ adminRouter.get("/feedback-highlights", async (req, res) => {
                         ? doc.feedback.reason.slice(0, 300)
                         : "",
                 question: cleanQuestion(doc.data?.question),
+                /* 学生评价的是回复，不是问题：导出时把回复正文一起带上 */
+                answer: extractReplyText(doc.data, replyLimit),
+                note:
+                    typeof doc.feedback?.note === "string"
+                        ? doc.feedback.note.slice(0, 500)
+                        : "",
                 username: u?.username || "",
                 firstName: u?.firstName || "",
                 lastName: u?.lastName || "",
@@ -1625,5 +1724,936 @@ adminRouter.get("/feedback-highlights", async (req, res) => {
             success: false,
             message: "feedback highlights failed",
         });
+    }
+});
+
+/* 教师 / 管理员对高分、低分回答的批注（存放在 feedback.note，导出与周报一起带出） */
+adminRouter.post("/feedback-note", async (req, res) => {
+    const user = req.user as IUser;
+    if (!isStaffRole(user.role)) {
+        res.status(403).json({ success: false, message: "unauthorized" });
+        return;
+    }
+    const id = String(req.body?.id || "");
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ success: false, message: "invalid response id" });
+        return;
+    }
+    const note =
+        typeof req.body?.note === "string"
+            ? req.body.note.replace(/\s+/g, " ").trim().slice(0, 500)
+            : "";
+    try {
+        const doc = await ResponseModel.findById(id)
+            .select("userId feedback")
+            .lean()
+            .exec();
+        if (!doc) {
+            res.status(404).json({ success: false, message: "response not found" });
+            return;
+        }
+        const resolved = await resolveScope(user, req.body?.class);
+        if (!resolved.ok) return classForbidden(res);
+        if (resolved.scope.classes !== null) {
+            const owner = await UserModel.findById((doc as any).userId)
+                .select("className")
+                .lean()
+                .exec();
+            const className = String((owner as any)?.className || "");
+            if (!resolved.scope.classes.includes(className)) {
+                return classForbidden(res);
+            }
+        }
+        const feedback = { ...(((doc as any).feedback || {}) as any), note };
+        await ResponseModel.updateOne(
+            { _id: id },
+            { $set: { feedback } }
+        ).exec();
+        res.json({ success: true, id, note });
+    } catch (error: any) {
+        console.error("save feedback note failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "save note failed" });
+    }
+});
+
+/* ==========================================================================
+ *  管理员 / 教师个人大模型 API Key 设置
+ * ========================================================================== */
+
+const modelKeyPayload = (user: IUser) => {
+    const encrypted = (user as any).modelApiKey;
+    const plain = encrypted ? decryptSecret(String(encrypted)) : null;
+    return {
+        success: true,
+        hasKey: !!encrypted,
+        preview: plain ? maskApiKey(plain) : "",
+        updatedAt: (user as any).modelApiKeyUpdatedAt || null,
+        model: MODEL_NAME,
+    };
+};
+
+adminRouter.get("/model-key", async (req, res) => {
+    const user = req.user as IUser;
+    const fresh = await UserModel.findById(user._id).exec();
+    if (!fresh) {
+        res.status(404).json({ success: false, message: "user not found" });
+        return;
+    }
+    res.json(modelKeyPayload(fresh));
+});
+
+adminRouter.post("/model-key", async (req, res) => {
+    const user = req.user as IUser;
+    const apiKey = normalizeModelApiKey(req.body?.apiKey);
+    if (!apiKey) {
+        res.status(400).json({
+            success: false,
+            name: "KeyError",
+            message: "请输入有效的 API Key（8-200 位且不含空白字符）",
+        });
+        return;
+    }
+    try {
+        const updated = await UserModel.findByIdAndUpdate(
+            user._id,
+            {
+                $set: {
+                    modelApiKey: encryptSecret(apiKey),
+                    modelApiKeyUpdatedAt: new Date(),
+                },
+            },
+            { new: true }
+        ).exec();
+        if (!updated) {
+            res.status(404).json({ success: false, message: "user not found" });
+            return;
+        }
+        res.json(modelKeyPayload(updated));
+    } catch (error: any) {
+        console.error("save model key failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "save model key failed" });
+    }
+});
+
+adminRouter.delete("/model-key", async (req, res) => {
+    const user = req.user as IUser;
+    const updated = await UserModel.findByIdAndUpdate(
+        user._id,
+        { $set: { modelApiKey: "", modelApiKeyUpdatedAt: null } },
+        { new: true }
+    ).exec();
+    if (!updated) {
+        res.status(404).json({ success: false, message: "user not found" });
+        return;
+    }
+    res.json(modelKeyPayload(updated));
+});
+
+/* 校验 Key 是否可用：优先用请求里刚填的 Key，其次用已保存的个人 Key */
+adminRouter.post("/model-key/test", async (req, res) => {
+    const user = req.user as IUser;
+    const provided = normalizeModelApiKey(req.body?.apiKey);
+    const apiKey = provided || staffApiKey(user);
+    if (!apiKey) {
+        res.status(400).json({
+            success: false,
+            message: "请先填写或保存 API Key",
+        });
+        return;
+    }
+    const startedAt = Date.now();
+    try {
+        const client = createModelClient(apiKey, 15000);
+        const completion = await client.chat.completions.create({
+            model: MODEL_NAME,
+            messages: [{ role: "user", content: "ping" }],
+            max_tokens: 8,
+            temperature: 0,
+        });
+        res.json({
+            success: true,
+            model: (completion as any)?.model || MODEL_NAME,
+            latencyMs: Date.now() - startedAt,
+        });
+    } catch (error: any) {
+        console.error(
+            "model key test failed:",
+            error?.status || "",
+            error?.code || "",
+            error?.message || error
+        );
+        res.status(502).json({
+            success: false,
+            message: "模型连接失败，请检查 API Key 是否有效或网络是否可达",
+        });
+    }
+});
+
+/* ==========================================================================
+ *  班级实体管理（管理员）：新建 / 改名（级联学生与教师）/ 删除（有引用时拒绝）
+ * ========================================================================== */
+
+adminRouter.post("/classes", async (req, res) => {
+    const user = req.user as IUser;
+    if (user.role !== "admin") {
+        res.status(403).json({ success: false, message: "admin access required" });
+        return;
+    }
+    const name = normalizeClassName(req.body?.name);
+    if (!name) {
+        res.status(400).json({
+            success: false,
+            name: "InvalidClassName",
+            message: "请填写有效的班级名称",
+        });
+        return;
+    }
+    try {
+        const [doc, usedByStudent] = await Promise.all([
+            ClassModel.findOne({ name }).lean().exec(),
+            UserModel.exists({ className: name }),
+        ]);
+        if (doc || usedByStudent) {
+            res.status(409).json({
+                success: false,
+                name: "ClassExists",
+                message: "该班级已存在",
+            });
+            return;
+        }
+        await ClassModel.create({ name, createdBy: user.username || "admin" });
+        res.json({ success: true, class: { name }, classes: await listAllClassNames() });
+    } catch (error: any) {
+        console.error("create class failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "create class failed" });
+    }
+});
+
+adminRouter.post("/classes/rename", async (req, res) => {
+    const user = req.user as IUser;
+    if (user.role !== "admin") {
+        res.status(403).json({ success: false, message: "admin access required" });
+        return;
+    }
+    const from = normalizeClassName(req.body?.from);
+    const to = normalizeClassName(req.body?.to);
+    if (!from || !to) {
+        res.status(400).json({
+            success: false,
+            name: "InvalidClassName",
+            message: "请填写有效的班级名称",
+        });
+        return;
+    }
+    if (from === to) {
+        res.json({ success: true, classes: await listAllClassNames() });
+        return;
+    }
+    try {
+        const exists =
+            (await ClassModel.exists({ name: from })) ||
+            (await UserModel.exists({ className: from })) ||
+            (await UserModel.exists({ classes: from }));
+        if (!exists) {
+            res.status(404).json({
+                success: false,
+                name: "ClassNotFound",
+                message: "班级不存在",
+            });
+            return;
+        }
+        const targetExists =
+            (await ClassModel.exists({ name: to })) ||
+            (await UserModel.exists({ className: to }));
+        if (targetExists) {
+            res.status(409).json({
+                success: false,
+                name: "ClassExists",
+                message: "目标班级名称已存在",
+            });
+            return;
+        }
+
+        const updatedDoc = await ClassModel.updateOne(
+            { name: from },
+            { $set: { name: to } }
+        ).exec();
+        if (!updatedDoc.matchedCount) {
+            await ClassModel.create({ name: to, createdBy: user.username || "admin" });
+        }
+        await UserModel.updateMany(
+            { className: from },
+            { $set: { className: to } }
+        ).exec();
+
+        const teachers = await UserModel.find({ role: "teacher", classes: from })
+            .select("classes")
+            .exec();
+        for (const t of teachers) {
+            const next = normalizeClassList(
+                ((t as any).classes || []).map((c: string) => (c === from ? to : c))
+            );
+            (t as any).classes = next;
+            await t.save();
+        }
+
+        res.json({ success: true, classes: await listAllClassNames() });
+    } catch (error: any) {
+        console.error("rename class failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "rename class failed" });
+    }
+});
+
+adminRouter.post("/classes/delete", async (req, res) => {
+    const user = req.user as IUser;
+    if (user.role !== "admin") {
+        res.status(403).json({ success: false, message: "admin access required" });
+        return;
+    }
+    const name = normalizeClassName(req.body?.name);
+    if (!name) {
+        res.status(400).json({ success: false, message: "invalid class name" });
+        return;
+    }
+    try {
+        const [students, teachers] = await Promise.all([
+            UserModel.countDocuments({ className: name }),
+            UserModel.countDocuments({ classes: name }),
+        ]);
+        if (students > 0 || teachers > 0) {
+            res.status(400).json({
+                success: false,
+                name: "ClassInUse",
+                message: "该班级仍有学生或教师，无法删除",
+            });
+            return;
+        }
+        await ClassModel.deleteOne({ name }).exec();
+        res.json({ success: true, classes: await listAllClassNames() });
+    } catch (error: any) {
+        console.error("delete class failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "delete class failed" });
+    }
+});
+
+/* ==========================================================================
+ *  高频提问知识点编辑（编辑 / 置顶 / 删除 / 合并 / 手动添加）
+ * ========================================================================== */
+
+adminRouter.post("/frequent-topics/edit", async (req, res) => {
+    const user = req.user as IUser;
+    if (!isStaffRole(user.role)) {
+        res.status(403).json({ success: false, message: "unauthorized" });
+        return;
+    }
+    const rangeResult = normalizeDateRange({
+        from: req.body?.from,
+        to: req.body?.to,
+    });
+    if (!rangeResult.ok) {
+        res.status(400).json({ success: false, message: rangeResult.error });
+        return;
+    }
+    const resolved = await resolveScope(user, req.body?.class);
+    if (!resolved.ok) return classForbidden(res);
+
+    const lang = req.body?.lang === "en" ? "en" : "zh";
+    const rawAction = req.body?.action;
+    if (!rawAction || typeof rawAction !== "object") {
+        res.status(400).json({ success: false, message: "invalid action" });
+        return;
+    }
+    let action: TopicAction;
+    switch (rawAction.action) {
+        case "update":
+            if (typeof rawAction.id !== "string") {
+                res.status(400).json({ success: false, message: "invalid action" });
+                return;
+            }
+            action = {
+                action: "update",
+                id: rawAction.id,
+                name: rawAction.name,
+                summary: rawAction.summary,
+                count: rawAction.count,
+            };
+            break;
+        case "pin":
+            if (typeof rawAction.id !== "string") {
+                res.status(400).json({ success: false, message: "invalid action" });
+                return;
+            }
+            action = { action: "pin", id: rawAction.id, pinned: !!rawAction.pinned };
+            break;
+        case "delete":
+            if (typeof rawAction.id !== "string") {
+                res.status(400).json({ success: false, message: "invalid action" });
+                return;
+            }
+            action = { action: "delete", id: rawAction.id };
+            break;
+        case "merge":
+            if (!Array.isArray(rawAction.ids)) {
+                res.status(400).json({ success: false, message: "invalid action" });
+                return;
+            }
+            action = {
+                action: "merge",
+                ids: rawAction.ids,
+                name: rawAction.name,
+                summary: rawAction.summary,
+            };
+            break;
+        case "add":
+            if (typeof rawAction.name !== "string") {
+                res.status(400).json({ success: false, message: "invalid action" });
+                return;
+            }
+            action = {
+                action: "add",
+                name: rawAction.name,
+                summary: rawAction.summary,
+                count: rawAction.count,
+                pinned: rawAction.pinned,
+            };
+            break;
+        default:
+            res.status(400).json({ success: false, message: "invalid action" });
+            return;
+    }
+
+    try {
+        const payload = await updateFrequentTopics({
+            range: rangeResult.range,
+            lang,
+            scopeKey: scopeCacheKey(resolved.scope.classes),
+            classTag: resolved.scope.classes ? resolved.scope.classes[0] || "" : "",
+            editedBy: user.username || "",
+            action,
+        });
+        if (!payload) {
+            res.status(409).json({
+                success: false,
+                name: "NoDigest",
+                message: "请先加载该时间段的知识点再编辑",
+            });
+            return;
+        }
+        res.json({
+            success: true,
+            class: resolved.scope.classes ? resolved.scope.classes[0] || "" : "",
+            ...payload,
+        });
+    } catch (error: any) {
+        console.error("edit frequent topics failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "edit topics failed" });
+    }
+});
+
+/* ==========================================================================
+ *  看板趋势、学生明细、周报
+ * ========================================================================== */
+
+adminRouter.get("/trends", async (req, res) => {
+    const user = req.user as IUser;
+    if (!isStaffRole(user.role)) {
+        res.status(403).json({ success: false, message: "unauthorized" });
+        return;
+    }
+    const rangeResult = normalizeDateRange({
+        from: req.query.from,
+        to: req.query.to,
+    });
+    if (!rangeResult.ok) {
+        res.status(400).json({ success: false, message: rangeResult.error });
+        return;
+    }
+    const resolved = await resolveScope(user, req.query.class);
+    if (!resolved.ok) return classForbidden(res);
+
+    try {
+        const docs = await ResponseModel.find({
+            time: {
+                $gte: rangeResult.range.fromDate,
+                $lte: rangeResult.range.toDate,
+            },
+            ...scopeUserFilter(resolved.scope),
+        })
+            .select("time userId")
+            .lean()
+            .exec();
+
+        const days = buildTrendSeries(docs as any[], rangeResult.range.from, rangeResult.range.to);
+        const activeStudents = new Set(
+            (docs as any[]).map((d) => d.userId).filter(Boolean)
+        ).size;
+
+        /* 上一等长周期，用于看板显示「较上期」变化 */
+        const prevTo = shiftDateKey(rangeResult.range.from, -1);
+        const prevFrom = shiftDateKey(prevTo, -(days.length - 1));
+        const prevRange = normalizeDateRange({ from: prevFrom, to: prevTo });
+        let previous = { responses: 0, students: 0 };
+        if (prevRange.ok) {
+            const prevFilter = {
+                time: {
+                    $gte: prevRange.range.fromDate,
+                    $lte: prevRange.range.toDate,
+                },
+                ...scopeUserFilter(resolved.scope),
+            };
+            const [prevCount, prevUsers] = await Promise.all([
+                ResponseModel.countDocuments(prevFilter),
+                ResponseModel.distinct("userId", prevFilter),
+            ]);
+            previous = {
+                responses: prevCount,
+                students: prevUsers.filter(Boolean).length,
+            };
+        }
+
+        res.json({
+            success: true,
+            range: { from: rangeResult.range.from, to: rangeResult.range.to },
+            class: resolved.scope.classes ? resolved.scope.classes[0] || "" : "",
+            days,
+            totals: { responses: docs.length, students: activeStudents },
+            previous,
+        });
+    } catch (error: any) {
+        console.error("trends failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "trends failed" });
+    }
+});
+
+adminRouter.get("/students", async (req, res) => {
+    const user = req.user as IUser;
+    if (!isStaffRole(user.role)) {
+        res.status(403).json({ success: false, message: "unauthorized" });
+        return;
+    }
+    const rangeResult = normalizeDateRange({
+        from: req.query.from,
+        to: req.query.to,
+    });
+    if (!rangeResult.ok) {
+        res.status(400).json({ success: false, message: rangeResult.error });
+        return;
+    }
+    const resolved = await resolveScope(user, req.query.class);
+    if (!resolved.ok) return classForbidden(res);
+
+    try {
+        const userQuery: any = { role: { $in: ["student", "user"] } };
+        if (resolved.scope.classes !== null) {
+            userQuery.className = { $in: resolved.scope.classes };
+        }
+        const users = await UserModel.find(userQuery)
+            .select("username firstName lastName className")
+            .lean()
+            .exec();
+        const ids = users.map((u: any) => String(u._id));
+
+        const [docs, alertRows] = await Promise.all([
+            ids.length
+                ? ResponseModel.find({
+                      userId: { $in: ids },
+                      time: {
+                          $gte: rangeResult.range.fromDate,
+                          $lte: rangeResult.range.toDate,
+                      },
+                  })
+                      .select("userId time feedback.rating")
+                      .lean()
+                      .exec()
+                : Promise.resolve([]),
+            ids.length
+                ? AlertModel.aggregate([
+                      { $match: { userId: { $in: ids }, handled: false } },
+                      { $group: { _id: "$userId", count: { $sum: 1 } } },
+                  ])
+                : Promise.resolve([]),
+        ]);
+
+        const alertByUser = new Map<string, number>(
+            (alertRows as any[]).map((r) => [String(r._id), Number(r.count) || 0])
+        );
+        const stats = new Map<
+            string,
+            { total: number; last?: Date; rated: number; low: number }
+        >();
+        (docs as any[]).forEach((d) => {
+            const key = String(d.userId || "");
+            const cur = stats.get(key) || { total: 0, rated: 0, low: 0 };
+            cur.total += 1;
+            const t = new Date(d.time);
+            if (!cur.last || t > cur.last) cur.last = t;
+            const rating = Number(d.feedback?.rating);
+            if (rating >= 1) cur.rated += 1;
+            if (rating >= 1 && rating <= 2) cur.low += 1;
+            stats.set(key, cur);
+        });
+
+        const students = users
+            .map((u: any) => {
+                const st = stats.get(String(u._id));
+                return {
+                    id: String(u._id),
+                    username: u.username || "",
+                    firstName: u.firstName || "",
+                    lastName: u.lastName || "",
+                    className: u.className || "",
+                    total: st?.total || 0,
+                    lastActiveAt: st?.last || null,
+                    ratedCount: st?.rated || 0,
+                    lowCount: st?.low || 0,
+                    alertsPending: alertByUser.get(String(u._id)) || 0,
+                };
+            })
+            .sort(
+                (a, b) =>
+                    b.total - a.total || a.username.localeCompare(b.username)
+            );
+
+        res.json({
+            success: true,
+            range: { from: rangeResult.range.from, to: rangeResult.range.to },
+            class: resolved.scope.classes ? resolved.scope.classes[0] || "" : "",
+            students,
+        });
+    } catch (error: any) {
+        console.error("students list failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "students list failed" });
+    }
+});
+
+adminRouter.get("/students/:id/summary", async (req, res) => {
+    const user = req.user as IUser;
+    if (!isStaffRole(user.role)) {
+        res.status(403).json({ success: false, message: "unauthorized" });
+        return;
+    }
+    const targetId = String(req.params.id || "");
+    if (!mongoose.Types.ObjectId.isValid(targetId)) {
+        res.status(400).json({ success: false, message: "invalid student id" });
+        return;
+    }
+    const rangeResult = normalizeDateRange({
+        from: req.query.from,
+        to: req.query.to,
+    });
+    if (!rangeResult.ok) {
+        res.status(400).json({ success: false, message: rangeResult.error });
+        return;
+    }
+    const resolved = await resolveScope(user, req.query.class);
+    if (!resolved.ok) return classForbidden(res);
+
+    try {
+        const target = await UserModel.findById(targetId)
+            .select("username firstName lastName className role")
+            .lean()
+            .exec();
+        if (!target || !["student", "user"].includes(String((target as any).role))) {
+            res.status(404).json({ success: false, message: "student not found" });
+            return;
+        }
+        if (
+            resolved.scope.classes !== null &&
+            !resolved.scope.classes.includes(String((target as any).className || ""))
+        ) {
+            return classForbidden(res);
+        }
+
+        const match: any = {
+            userId: targetId,
+            time: {
+                $gte: rangeResult.range.fromDate,
+                $lte: rangeResult.range.toDate,
+            },
+        };
+
+        const [recent, facet, pendingAlerts] = await Promise.all([
+            ResponseModel.find(match)
+                .sort({ time: -1 })
+                .limit(20)
+                .select("time type data.question data.response feedback.rating")
+                .lean()
+                .exec(),
+            ResponseModel.aggregate([
+                { $match: match },
+                {
+                    $facet: {
+                        totals: [
+                            {
+                                $group: {
+                                    _id: null,
+                                    total: { $sum: 1 },
+                                    rated: {
+                                        $sum: {
+                                            $cond: [{ $gte: ["$feedback.rating", 1] }, 1, 0],
+                                        },
+                                    },
+                                    low: {
+                                        $sum: {
+                                            $cond: [
+                                                {
+                                                    $and: [
+                                                        { $gte: ["$feedback.rating", 1] },
+                                                        { $lte: ["$feedback.rating", 2] },
+                                                    ],
+                                                },
+                                                1,
+                                                0,
+                                            ],
+                                        },
+                                    },
+                                    avgRating: { $avg: "$feedback.rating" },
+                                },
+                            },
+                        ],
+                        byType: [
+                            { $group: { _id: "$type", count: { $sum: 1 } } },
+                            { $sort: { count: -1 } },
+                        ],
+                    },
+                },
+            ]),
+            AlertModel.countDocuments({ userId: targetId, handled: false }),
+        ]);
+
+        const f: any = (facet as any[])[0] || {};
+        const t: any = (f.totals || [])[0] || {};
+        res.json({
+            success: true,
+            range: { from: rangeResult.range.from, to: rangeResult.range.to },
+            student: {
+                id: targetId,
+                username: (target as any).username || "",
+                firstName: (target as any).firstName || "",
+                lastName: (target as any).lastName || "",
+                className: (target as any).className || "",
+            },
+            stats: {
+                total: Number(t.total) || 0,
+                ratedCount: Number(t.rated) || 0,
+                lowCount: Number(t.low) || 0,
+                avgRating: t.avgRating
+                    ? Math.round(Number(t.avgRating) * 100) / 100
+                    : 0,
+                pendingAlerts: pendingAlerts || 0,
+                byType: ((f.byType || []) as any[]).map((row) => ({
+                    type: row._id,
+                    count: Number(row.count) || 0,
+                })),
+            },
+            recent: (recent as any[]).map((d) => ({
+                id: String(d._id),
+                time: d.time,
+                type: d.type,
+                question: cleanQuestion(d.data?.question),
+                rating: Number(d.feedback?.rating) || 0,
+                answered: !!(
+                    d.data?.response && Object.keys(d.data.response).length > 0
+                ),
+            })),
+        });
+    } catch (error: any) {
+        console.error("student summary failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "student summary failed" });
+    }
+});
+
+adminRouter.get("/report", async (req, res) => {
+    const user = req.user as IUser;
+    if (!isStaffRole(user.role)) {
+        res.status(403).json({ success: false, message: "unauthorized" });
+        return;
+    }
+    const rangeResult = normalizeDateRange({
+        from: req.query.from,
+        to: req.query.to,
+    });
+    if (!rangeResult.ok) {
+        res.status(400).json({ success: false, message: rangeResult.error });
+        return;
+    }
+    const resolved = await resolveScope(user, req.query.class);
+    if (!resolved.ok) return classForbidden(res);
+    const lang = req.query.lang === "en" ? "en" : "zh";
+    const classTag = resolved.scope.classes ? resolved.scope.classes[0] || "" : "";
+
+    try {
+        const [docs, alerts, digest] = await Promise.all([
+            ResponseModel.find({
+                time: {
+                    $gte: rangeResult.range.fromDate,
+                    $lte: rangeResult.range.toDate,
+                },
+                ...scopeUserFilter(resolved.scope),
+            })
+                .select("time userId type data.question data.response feedback.rating feedback.reason")
+                .lean()
+                .exec(),
+            AlertModel.find({
+                ...scopeUserFilter(resolved.scope),
+                handled: false,
+            })
+                .sort({ time: -1 })
+                .select("time userId username userName category level question reason")
+                .limit(20)
+                .lean()
+                .exec(),
+            TopicDigestModel.findOne({
+                key: `${rangeResult.range.from}|${rangeResult.range.to}|${lang}|${scopeCacheKey(
+                    resolved.scope.classes
+                )}`,
+            })
+                .lean()
+                .exec(),
+        ]);
+
+        const records: any[] = docs as any[];
+        const rated = records.filter(
+            (r) => Number(r.feedback?.rating) >= 1
+        );
+        const lowDocs = records
+            .filter((r) => {
+                const v = Number(r.feedback?.rating);
+                return v >= 1 && v <= 2;
+            })
+            .sort(
+                (a, b) => Number(a.feedback?.rating) - Number(b.feedback?.rating)
+            );
+        const highDocs = records
+            .filter((r) => Number(r.feedback?.rating) >= 4)
+            .sort(
+                (a, b) =>
+                    Number(b.feedback?.rating) - Number(a.feedback?.rating) ||
+                    new Date(b.time).getTime() - new Date(a.time).getTime()
+            );
+        const avgRating = rated.length
+            ? rated.reduce((s, r) => s + Number(r.feedback.rating), 0) /
+              rated.length
+            : 0;
+
+        const buckets = { ask: 0, read: 0, diag: 0, other: 0 };
+        const countsByUser = new Map<string, number>();
+        records.forEach((r) => {
+            buckets[bucketOfType(r.type)] += 1;
+            const key = String(r.userId || "");
+            if (key) countsByUser.set(key, (countsByUser.get(key) || 0) + 1);
+        });
+
+        const topIds = Array.from(countsByUser.entries())
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([id]) => id)
+            .filter((id) => mongoose.Types.ObjectId.isValid(id));
+        const topUsers = await UserModel.find({ _id: { $in: topIds } })
+            .select("username firstName lastName className")
+            .lean()
+            .exec();
+        const userById = new Map<string, any>(
+            (topUsers as any[]).map((u) => [String(u._id), u])
+        );
+        const highlightUserIds = Array.from(
+            new Set([...lowDocs, ...highDocs].slice(0, 10).map((d) => String(d.userId || "")))
+        ).filter((id) => mongoose.Types.ObjectId.isValid(id));
+        const highlightUsers = await UserModel.find({ _id: { $in: highlightUserIds } })
+            .select("username firstName lastName className")
+            .lean()
+            .exec();
+        const hlById = new Map<string, any>(
+            (highlightUsers as any[]).map((u) => [String(u._id), u])
+        );
+
+        const shapeHighlight = (d: any) => {
+            const u = hlById.get(String(d.userId || ""));
+            return {
+                rating: Number(d.feedback?.rating) || 0,
+                type: d.type,
+                question: cleanQuestion(d.data?.question),
+                reason:
+                    typeof d.feedback?.reason === "string"
+                        ? d.feedback.reason.slice(0, 300)
+                        : "",
+                note:
+                    typeof d.feedback?.note === "string"
+                        ? d.feedback.note.slice(0, 500)
+                        : "",
+                username: u?.username || "",
+                className: u?.className || "",
+                time: d.time,
+            };
+        };
+
+        res.json({
+            success: true,
+            report: {
+                range: { from: rangeResult.range.from, to: rangeResult.range.to },
+                class: classTag,
+                lang,
+                generatedAt: new Date().toISOString(),
+                summary: {
+                    total: records.length,
+                    activeStudents: new Set(
+                        records.map((r) => r.userId).filter(Boolean)
+                    ).size,
+                    rated: rated.length,
+                    avgRating: Math.round(avgRating * 100) / 100,
+                    low: lowDocs.length,
+                    high: highDocs.length,
+                    pendingAlerts: alerts.length,
+                    highAlerts: (alerts as any[]).filter((a) => a.level === "high")
+                        .length,
+                },
+                buckets,
+                days: buildTrendSeries(
+                    records,
+                    rangeResult.range.from,
+                    rangeResult.range.to
+                ),
+                topStudents: Array.from(countsByUser.entries())
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 5)
+                    .map(([id, count]) => {
+                        const u = userById.get(id);
+                        return {
+                            username: u?.username || "",
+                            name: `${u?.firstName || ""} ${u?.lastName || ""}`.trim(),
+                            className: u?.className || "",
+                            count,
+                        };
+                    }),
+                highlights: {
+                    high: highDocs.slice(0, 3).map(shapeHighlight),
+                    low: lowDocs.slice(0, 3).map(shapeHighlight),
+                },
+                alerts: (alerts as any[]).slice(0, 10).map((a) => ({
+                    time: a.time,
+                    username: a.username || a.userName || "",
+                    category: a.category || "",
+                    level: a.level || "",
+                    question: a.question || "",
+                    reason: a.reason || "",
+                })),
+                topics: digest
+                    ? {
+                          generatedAt: digest.generatedAt,
+                          totalQuestions: digest.totalQuestions,
+                          uniqueQuestions: digest.uniqueQuestions,
+                          topics: (digest.topics || []).map((t: any) => ({
+                              name: t.name,
+                              summary: t.summary || "",
+                              count: Number(t.count) || 0,
+                              pinned: !!t.pinned,
+                          })),
+                      }
+                    : null,
+            },
+        });
+    } catch (error: any) {
+        console.error("report failed:", error?.message || error);
+        res.status(500).json({ success: false, message: "report failed" });
     }
 });

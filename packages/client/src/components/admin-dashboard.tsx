@@ -1,6 +1,7 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+    apiEditTopics,
     apiGetAlerts,
     apiGetClasses,
     apiGetFeedbackHighlights,
@@ -10,11 +11,19 @@ import {
     apiGetStudentUsage,
     apiGetTeachers,
     apiHandleAlert,
+    apiSaveFeedbackNote,
     apiUpdateUserClasses,
 } from "../api/admin-api";
 import { AuthContext } from "../context";
 import { useLang } from "../i18n";
 import { downloadText } from "./codepilot/export";
+import {
+    ClassManagerPanel,
+    ModelKeyPanel,
+    ReportPanel,
+    StudentsPanel,
+    TrendsPanel,
+} from "./dashboard-panels";
 import {
     bucketOfType,
     buildDashboardCsv,
@@ -23,12 +32,13 @@ import {
     detectTopicPreset,
     isValidTopicRange,
     summarizeTypes,
+    toCsv,
     topicBarWidth,
     topicPresetRange,
     type AlertRow,
+    type EditableTopic,
     type EntryBucket,
     type HighlightItem,
-    type KnowledgeTopic,
     type TopicPreset,
     type TypeCount,
     type UsageRow,
@@ -111,6 +121,30 @@ const TEXT = {
         teachersNone: "未分配班级",
         classCatalog: "学生班级",
         classCatalogEmpty: "暂无学生班级",
+        alertFilterLabel: "预警级别",
+        alertLevelAll: "全部",
+        alertLevelHigh: "高优先级",
+        alertLevelMedium: "中优先级",
+        alertByCategory: "按类型统计",
+        exportAlerts: "导出预警",
+        alertsExported: "预警已导出",
+        replyLabel: "回复",
+        replyEmpty: "（无回复正文）",
+        topicsEditHint: "可重命名、置顶、删除或合并知识点；修改会保存到该时间段",
+        topicPin: "置顶",
+        topicUnpin: "取消置顶",
+        topicRename: "重命名",
+        topicDelete: "删除",
+        topicMerge: "合并所选",
+        topicAdd: "添加知识点",
+        topicAddPh: "手动添加知识点名称",
+        topicNamePh: "知识点名称",
+        topicSummaryPh: "一句话说明（可选）",
+        topicSave: "保存",
+        topicCancel: "取消",
+        topicEditFailed: "知识点保存失败，请稍后重试",
+        topicEditDone: "知识点已更新",
+        topicSelectHint: "勾选两个以上可合并",
     },
     en: {
         title: "Teaching dashboard",
@@ -188,6 +222,30 @@ const TEXT = {
         teachersNone: "No classes assigned",
         classCatalog: "Student classes",
         classCatalogEmpty: "No student classes yet",
+        alertFilterLabel: "Alert level",
+        alertLevelAll: "All",
+        alertLevelHigh: "High priority",
+        alertLevelMedium: "Medium priority",
+        alertByCategory: "By category",
+        exportAlerts: "Export alerts",
+        alertsExported: "Alerts exported",
+        replyLabel: "Reply",
+        replyEmpty: "(no reply text)",
+        topicsEditHint: "Rename, pin, delete or merge topics; edits are saved for this period",
+        topicPin: "Pin",
+        topicUnpin: "Unpin",
+        topicRename: "Rename",
+        topicDelete: "Delete",
+        topicMerge: "Merge selected",
+        topicAdd: "Add topic",
+        topicAddPh: "Add a topic manually",
+        topicNamePh: "Topic name",
+        topicSummaryPh: "One-line summary (optional)",
+        topicSave: "Save",
+        topicCancel: "Cancel",
+        topicEditFailed: "Could not save the topic, please try again",
+        topicEditDone: "Topic updated",
+        topicSelectHint: "Select two or more to merge",
     },
 } as const;
 
@@ -214,7 +272,13 @@ export const AdminDashboard = () => {
     const [students, setStudents] = useState<UsageRow[]>([]);
     const [typeHistogram, setTypeHistogram] = useState<TypeCount[]>([]);
     const [alerts, setAlerts] = useState<AlertRow[]>([]);
-    const [alertCounts, setAlertCounts] = useState({ pending: 0, high: 0 });
+    const [alertCounts, setAlertCounts] = useState({
+        pending: 0,
+        high: 0,
+        medium: 0,
+        byCategory: [] as Array<{ category: string; count: number }>,
+    });
+    const [alertLevel, setAlertLevel] = useState<"" | "high" | "medium">("");
     const [summary, setSummary] = useState({ totalCount: 0, ratedCount: 0 });
     const [classes, setClasses] = useState<string[]>([]);
     const [loading, setLoading] = useState(true);
@@ -241,7 +305,12 @@ export const AdminDashboard = () => {
         force: false,
         seq: 0,
     }));
-    const [topics, setTopics] = useState<KnowledgeTopic[]>([]);
+    const [topics, setTopics] = useState<EditableTopic[]>([]);
+    const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
+    const [editingTopic, setEditingTopic] = useState("");
+    const [topicDraft, setTopicDraft] = useState({ name: "", summary: "" });
+    const [addingTopic, setAddingTopic] = useState("");
+    const [topicSaving, setTopicSaving] = useState(false);
     const [topicsMeta, setTopicsMeta] = useState({
         totalQuestions: 0,
         uniqueQuestions: 0,
@@ -276,6 +345,8 @@ export const AdminDashboard = () => {
     const [highlightsLoading, setHighlightsLoading] = useState(true);
     const [highlightsError, setHighlightsError] = useState("");
     const [exportingHighlights, setExportingHighlights] = useState(false);
+    const [highlightNotes, setHighlightNotes] = useState<Record<string, string>>({});
+    const [savingNote, setSavingNote] = useState("");
     const highlightSeq = useRef(0);
     const highlightLoadSeq = useRef(0);
 
@@ -294,7 +365,7 @@ export const AdminDashboard = () => {
                 apiGetStudentUsage(token),
                 apiGetResponseTypeHistogram(token),
                 apiGetResponseCount(token),
-                apiGetAlerts(token, 100),
+                apiGetAlerts(token, 100, alertLevel),
                 apiGetClasses(token),
             ]);
             const [uData, hData, cData, aData, classData] = await Promise.all([
@@ -327,6 +398,13 @@ export const AdminDashboard = () => {
                 setAlertCounts({
                     pending: Number(aData.counts?.pending) || 0,
                     high: Number(aData.counts?.high) || 0,
+                    medium: Number(aData.counts?.medium) || 0,
+                    byCategory: Array.isArray(aData.counts?.byCategory)
+                        ? aData.counts.byCategory.map((row: any) => ({
+                              category: String(row.category || ""),
+                              count: Number(row.count) || 0,
+                          }))
+                        : [],
                 });
             }
             if (classData?.success) {
@@ -369,7 +447,35 @@ export const AdminDashboard = () => {
             setLoading(false);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [context?.token, lang, isAdmin]);
+    }, [context?.token, lang, isAdmin, alertLevel]);
+
+    const reloadAlerts = useCallback(
+        async (level: "" | "high" | "medium") => {
+            const token = context?.token;
+            if (!token) return;
+            setAlertLevel(level);
+            try {
+                const res = await apiGetAlerts(token, 100, level);
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data?.success) return;
+                setAlerts(Array.isArray(data.alerts) ? data.alerts : []);
+                setAlertCounts({
+                    pending: Number(data.counts?.pending) || 0,
+                    high: Number(data.counts?.high) || 0,
+                    medium: Number(data.counts?.medium) || 0,
+                    byCategory: Array.isArray(data.counts?.byCategory)
+                        ? data.counts.byCategory.map((row: any) => ({
+                              category: String(row.category || ""),
+                              count: Number(row.count) || 0,
+                          }))
+                        : [],
+                });
+            } catch (err) {
+                /* 保留已有数据 */
+            }
+        },
+        [context?.token]
+    );
 
     useEffect(() => {
         load();
@@ -498,6 +604,99 @@ export const AdminDashboard = () => {
         setTopicClass(topicRequest.className);
         setActivePreset(detectTopicPreset(applied));
         requestTopics(applied, topicRequest.className, true);
+    };
+
+    const editTopic = async (action: Record<string, unknown>) => {
+        const token = context?.token;
+        if (!token || topicSaving) return false;
+        setTopicSaving(true);
+        setTopicsError("");
+        try {
+            const res = await apiEditTopics(token, {
+                from: topicRequest.from,
+                to: topicRequest.to,
+                lang,
+                className: topicRequest.className,
+                action,
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data?.success) throw new Error("edit failed");
+            setTopics(Array.isArray(data.topics) ? data.topics : []);
+            setTopicsMeta({
+                totalQuestions: Number(data.totalQuestions) || 0,
+                uniqueQuestions: Number(data.uniqueQuestions) || 0,
+                generatedAt:
+                    typeof data.generatedAt === "string" ? data.generatedAt : "",
+            });
+            flashNotice(text.topicEditDone);
+            return true;
+        } catch (err) {
+            setTopicsError(text.topicEditFailed);
+            return false;
+        } finally {
+            setTopicSaving(false);
+        }
+    };
+
+    const toggleTopicSelection = (id: string) => {
+        setSelectedTopics((prev) =>
+            prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+        );
+    };
+
+    const mergeSelectedTopics = async () => {
+        if (selectedTopics.length < 2) return;
+        const ok = await editTopic({ action: "merge", ids: selectedTopics });
+        if (ok) setSelectedTopics([]);
+    };
+
+    const saveTopicEdit = async (id: string) => {
+        const ok = await editTopic({
+            action: "update",
+            id,
+            name: topicDraft.name,
+            summary: topicDraft.summary,
+        });
+        if (ok) setEditingTopic("");
+    };
+
+    const addTopic = async () => {
+        const name = addingTopic.trim();
+        if (!name) return;
+        const ok = await editTopic({ action: "add", name, pinned: true });
+        if (ok) setAddingTopic("");
+    };
+
+    const exportAlerts = () => {
+        const rows: unknown[][] = [
+            [
+                "category",
+                "level",
+                "username",
+                "question",
+                "reason",
+                "time",
+                "status",
+            ],
+        ];
+        alerts.forEach((alert) => {
+            rows.push([
+                alert.category || "",
+                alert.level || "",
+                alert.username || alert.userName || "",
+                alert.question || "",
+                alert.reason || "",
+                alert.time || "",
+                alert.handled ? "handled" : "pending",
+            ]);
+        });
+        const stamp = new Date().toISOString().slice(0, 10);
+        downloadText(
+            `codepilot-alerts-${stamp}.csv`,
+            toCsv(rows),
+            "text/csv;charset=utf-8"
+        );
+        flashNotice(text.alertsExported);
     };
 
     const loadHighlights = useCallback(
@@ -651,6 +850,36 @@ export const AdminDashboard = () => {
         }
     };
 
+    const saveHighlightNote = async (item: HighlightItem) => {
+        const token = context?.token;
+        if (!token || savingNote) return;
+        const note = (highlightNotes[item.id] ?? item.note ?? "").trim();
+        setSavingNote(item.id);
+        try {
+            const res = await apiSaveFeedbackNote(
+                token,
+                item.id,
+                note,
+                highlightRequest.className
+            );
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data?.success) throw new Error("save note failed");
+            const patch = (list: HighlightItem[]) =>
+                list.map((row) =>
+                    row.id === item.id ? { ...row, note } : row
+                );
+            setHighlights((prev) => ({
+                high: patch(prev.high),
+                low: patch(prev.low),
+            }));
+            flashNotice(text.topicEditDone);
+        } catch (err) {
+            flashNotice(text.highlightsFailed);
+        } finally {
+            setSavingNote("");
+        }
+    };
+
     const saveTeacherClasses = async (teacher: TeacherRow) => {
         const token = context?.token;
         if (!token || busyTeacher) return;
@@ -727,11 +956,16 @@ export const AdminDashboard = () => {
                 )
             );
             setAlertCounts((prev) => ({
+                ...prev,
                 pending: Math.max(0, prev.pending - 1),
                 high:
                     alert.level === "high"
                         ? Math.max(0, prev.high - 1)
                         : prev.high,
+                medium:
+                    alert.level === "medium"
+                        ? Math.max(0, prev.medium - 1)
+                        : prev.medium,
             }));
         } catch (err) {
             setError(text.handleFailed);
@@ -849,11 +1083,53 @@ export const AdminDashboard = () => {
                                 <p className="dash-hl-q">
                                     {item.question || "—"}
                                 </p>
+                                {group ? (
+                                    <details className="dash-hl-answer">
+                                        <summary>
+                                            {text.replyLabel}
+                                            {item.answer
+                                                ? ` · ${item.answer
+                                                      .replace(/\s+/g, " ")
+                                                      .slice(0, 80)}${
+                                                      item.answer.length > 80 ? "…" : ""
+                                                  }`
+                                                : ` · ${text.replyEmpty}`}
+                                        </summary>
+                                        {item.answer ? (
+                                            <pre>{item.answer}</pre>
+                                        ) : (
+                                            <span>{text.replyEmpty}</span>
+                                        )}
+                                    </details>
+                                ) : null}
                                 {item.reason && (
                                     <p className="dash-hl-comment">
                                         “{item.reason}”
                                     </p>
                                 )}
+                                <div className="dash-model-key-row">
+                                    <input
+                                        type="text"
+                                        className="dash-teacher-input"
+                                        aria-label={`${text.replyLabel} · ${item.id}`}
+                                        placeholder={lang === "en" ? "Teacher note (optional)" : "教师批注（可选）"}
+                                        value={highlightNotes[item.id] ?? item.note ?? ""}
+                                        onChange={(e) =>
+                                            setHighlightNotes((prev) => ({
+                                                ...prev,
+                                                [item.id]: e.target.value,
+                                            }))
+                                        }
+                                    />
+                                    <button
+                                        type="button"
+                                        className="btn-chip"
+                                        disabled={savingNote === item.id}
+                                        onClick={() => saveHighlightNote(item)}
+                                    >
+                                        {text.topicSave}
+                                    </button>
+                                </div>
                             </div>
                         );
                     })}
@@ -923,6 +1199,21 @@ export const AdminDashboard = () => {
                     </div>
 
                     <div className="dash-grid">
+                        <TrendsPanel
+                            token={context?.token}
+                            lang={lang}
+                            classes={classes}
+                        />
+                        <StudentsPanel
+                            token={context?.token}
+                            lang={lang}
+                            classes={classes}
+                        />
+                        <ReportPanel
+                            token={context?.token}
+                            lang={lang}
+                            classes={classes}
+                        />
                         <section className="dash-card">
                             <div className="dash-card-head">
                                 <h2>{text.activeTitle}</h2>
@@ -1239,6 +1530,40 @@ export const AdminDashboard = () => {
                                 >
                                     {text.refreshTopics}
                                 </button>
+                                <button
+                                    type="button"
+                                    className="btn-chip"
+                                    onClick={mergeSelectedTopics}
+                                    disabled={
+                                        topicSaving || selectedTopics.length < 2
+                                    }
+                                    title={text.topicSelectHint}
+                                >
+                                    {text.topicMerge} ({selectedTopics.length})
+                                </button>
+                            </div>
+                            <div className="dash-topic-add">
+                                <input
+                                    type="text"
+                                    className="dash-teacher-input"
+                                    aria-label={text.topicAdd}
+                                    placeholder={text.topicAddPh}
+                                    value={addingTopic}
+                                    onChange={(e) =>
+                                        setAddingTopic(e.target.value)
+                                    }
+                                />
+                                <button
+                                    type="button"
+                                    className="btn-chip"
+                                    disabled={topicSaving || !addingTopic.trim()}
+                                    onClick={addTopic}
+                                >
+                                    {text.topicAdd}
+                                </button>
+                                <span className="dash-topic-summary">
+                                    {text.topicsEditHint}
+                                </span>
                             </div>
                             {topicsLoading ? (
                                 <div className="dash-empty">
@@ -1265,41 +1590,157 @@ export const AdminDashboard = () => {
                             ) : (
                                 <>
                                     <div className="dash-topic-list">
-                                        {topics.map((topic, index) => (
-                                            <div
-                                                className="dash-topic"
-                                                key={`${topic.name}-${index}`}
-                                            >
-                                                <div className="dash-topic-top">
-                                                    <span className="dash-topic-rank">
-                                                        {index + 1}
-                                                    </span>
-                                                    <strong className="dash-topic-name">
-                                                        {topic.name}
-                                                    </strong>
-                                                    <span className="dash-topic-count">
-                                                        {Number(topic.count) || 0}{" "}
-                                                        {text.topicQuestions}
+                                        {topics.map((topic, index) => {
+                                            const id = String(topic.id || `topic-${index}`);
+                                            const isEditing = editingTopic === id;
+                                            return (
+                                                <div
+                                                    className="dash-topic"
+                                                    key={id}
+                                                >
+                                                    <div className="dash-topic-top">
+                                                        {topic.id && (
+                                                            <input
+                                                                type="checkbox"
+                                                                aria-label={`${text.topicMerge}: ${topic.name}`}
+                                                                checked={selectedTopics.includes(id)}
+                                                                onChange={() =>
+                                                                    toggleTopicSelection(id)
+                                                                }
+                                                            />
+                                                        )}
+                                                        <span className="dash-topic-rank">
+                                                            {index + 1}
+                                                        </span>
+                                                        {isEditing ? (
+                                                            <>
+                                                                <input
+                                                                    type="text"
+                                                                    className="dash-teacher-input"
+                                                                    aria-label={text.topicNamePh}
+                                                                    placeholder={text.topicNamePh}
+                                                                    value={topicDraft.name}
+                                                                    onChange={(e) =>
+                                                                        setTopicDraft((prev) => ({
+                                                                            ...prev,
+                                                                            name: e.target.value,
+                                                                        }))
+                                                                    }
+                                                                />
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn-chip"
+                                                                    disabled={topicSaving}
+                                                                    onClick={() => saveTopicEdit(id)}
+                                                                >
+                                                                    {text.topicSave}
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn-chip"
+                                                                    onClick={() => setEditingTopic("")}
+                                                                >
+                                                                    {text.topicCancel}
+                                                                </button>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                {topic.pinned && (
+                                                                    <span className="dash-badge is-high">
+                                                                        ★
+                                                                    </span>
+                                                                )}
+                                                                <strong className="dash-topic-name">
+                                                                    {topic.name}
+                                                                </strong>
+                                                                <span className="dash-topic-count">
+                                                                    {Number(topic.count) || 0}{" "}
+                                                                    {text.topicQuestions}
+                                                                </span>
+                                                                {topic.id && (
+                                                                    <>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="btn-chip"
+                                                                            disabled={topicSaving}
+                                                                            onClick={() =>
+                                                                                editTopic({
+                                                                                    action: "pin",
+                                                                                    id,
+                                                                                    pinned: !topic.pinned,
+                                                                                })
+                                                                            }
+                                                                        >
+                                                                            {topic.pinned
+                                                                                ? text.topicUnpin
+                                                                                : text.topicPin}
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="btn-chip"
+                                                                            disabled={topicSaving}
+                                                                            onClick={() => {
+                                                                                setEditingTopic(id);
+                                                                                setTopicDraft({
+                                                                                    name: topic.name,
+                                                                                    summary: topic.summary || "",
+                                                                                });
+                                                                            }}
+                                                                        >
+                                                                            {text.topicRename}
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="btn-chip"
+                                                                            disabled={topicSaving}
+                                                                            onClick={() =>
+                                                                                editTopic({
+                                                                                    action: "delete",
+                                                                                    id,
+                                                                                })
+                                                                            }
+                                                                        >
+                                                                            {text.topicDelete}
+                                                                        </button>
+                                                                    </>
+                                                                )}
+                                                            </>
+                                                        )}
+                                                    </div>
+                                                    {isEditing && (
+                                                        <input
+                                                            type="text"
+                                                            className="dash-teacher-input"
+                                                            aria-label={text.topicSummaryPh}
+                                                            placeholder={text.topicSummaryPh}
+                                                            value={topicDraft.summary}
+                                                            onChange={(e) =>
+                                                                setTopicDraft((prev) => ({
+                                                                    ...prev,
+                                                                    summary: e.target.value,
+                                                                }))
+                                                            }
+                                                        />
+                                                    )}
+                                                    {topic.summary && !isEditing && (
+                                                        <p className="dash-topic-summary">
+                                                            {topic.summary}
+                                                        </p>
+                                                    )}
+                                                    <span className="dash-bar-track">
+                                                        <span
+                                                            className="dash-bar-fill is-topic"
+                                                            style={{
+                                                                width: topicBarWidth(
+                                                                    Number(topic.count) || 0,
+                                                                    maxTopicCount
+                                                                ),
+                                                            }}
+                                                        />
                                                     </span>
                                                 </div>
-                                                {topic.summary && (
-                                                    <p className="dash-topic-summary">
-                                                        {topic.summary}
-                                                    </p>
-                                                )}
-                                                <span className="dash-bar-track">
-                                                    <span
-                                                        className="dash-bar-fill is-topic"
-                                                        style={{
-                                                            width: topicBarWidth(
-                                                                Number(topic.count) || 0,
-                                                                maxTopicCount
-                                                            ),
-                                                        }}
-                                                    />
-                                                </span>
-                                            </div>
-                                        ))}
+                                            );
+                                        })}
                                     </div>
                                     <div className="dash-topics-meta">
                                         {topicMetaText}
@@ -1313,6 +1754,57 @@ export const AdminDashboard = () => {
                                 <h2>{text.alertsTitle}</h2>
                                 <span>{text.alertsHint}</span>
                             </div>
+                            <div className="dash-topics-controls">
+                                <label className="dash-date-field">
+                                    <span>{text.alertFilterLabel}</span>
+                                    <select
+                                        aria-label={text.alertFilterLabel}
+                                        value={alertLevel}
+                                        onChange={(e) =>
+                                            reloadAlerts(
+                                                e.target.value as
+                                                    | ""
+                                                    | "high"
+                                                    | "medium"
+                                            )
+                                        }
+                                    >
+                                        <option value="">
+                                            {text.alertLevelAll} ({alertCounts.pending})
+                                        </option>
+                                        <option value="high">
+                                            {text.alertLevelHigh} ({alertCounts.high})
+                                        </option>
+                                        <option value="medium">
+                                            {text.alertLevelMedium} ({alertCounts.medium})
+                                        </option>
+                                    </select>
+                                </label>
+                                <button
+                                    type="button"
+                                    className="btn-chip"
+                                    onClick={exportAlerts}
+                                    disabled={alerts.length === 0}
+                                >
+                                    {text.exportAlerts}
+                                </button>
+                            </div>
+                            {alertCounts.byCategory.length > 0 && (
+                                <div className="dash-raw-types">
+                                    <span className="dash-topic-summary">
+                                        {text.alertByCategory}:
+                                    </span>
+                                    {alertCounts.byCategory.map((row) => (
+                                        <span
+                                            className="dash-tag"
+                                            key={row.category || "other"}
+                                        >
+                                            {row.category || "other"}
+                                            <b>{row.count}</b>
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
                             {pendingAlerts.length === 0 ? (
                                 <div className="dash-empty">{text.noAlerts}</div>
                             ) : (
@@ -1367,6 +1859,26 @@ export const AdminDashboard = () => {
                             )}
                         </section>
 
+                        <ModelKeyPanel token={context?.token} lang={lang} />
+                        {isAdmin && (
+                            <ClassManagerPanel
+                                token={context?.token}
+                                lang={lang}
+                                classes={classes}
+                                onChanged={(next) => {
+                                    setClasses(next);
+                                    if (topicClass && !next.includes(topicClass)) {
+                                        setTopicClass("");
+                                    }
+                                    if (
+                                        highlightClass &&
+                                        !next.includes(highlightClass)
+                                    ) {
+                                        setHighlightClass("");
+                                    }
+                                }}
+                            />
+                        )}
                         {isAdmin && (
                             <section className="dash-card dash-teachers">
                                 <div className="dash-card-head">

@@ -1,0 +1,49 @@
+# CodePilot 本地 / 课堂一键部署样例
+# 1) 复制 packages/server/.env.example 为 packages/server/.env 并填写密钥
+# 2) docker compose up -d --build
+# 3) 浏览器访问 http://localhost:8080
+# 说明：客户端构建时通过 VITE_PROD_API_URL 指定后端地址；同源反代场景可留空由 Nginx 代理 /api 与 /socket.io。
+services:
+  mongo:
+    image: mongo:6
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  server:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.server
+    restart: unless-stopped
+    env_file:
+      - packages/server/.env
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/CodePilot
+      PORT_PREFIX: "3000"
+      NODE_APP_INSTANCE: "1"
+      RATE_LIMIT_SHARED: "${RATE_LIMIT_SHARED:-1}"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    expose:
+      - "30001"
+
+  client:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.client
+      args:
+        VITE_PROD_API_URL: "${VITE_PROD_API_URL:-}"
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "8080:80"
+
+volumes:
+  mongo-data:

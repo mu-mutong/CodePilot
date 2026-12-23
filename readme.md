@@ -26,14 +26,16 @@
 - 代码卡片、伪代码卡片、提问时的代码都支持一键**复制**；代码理解 / 错误诊断里的「用法小样例」可以直接**填入编辑器**
 - 代码编辑使用按需加载的轻量 **CodeMirror**（C 语法高亮、行号、括号匹配），首屏不加载编辑器包
 - 历史记录支持**关键词搜索**（问题、回答、代码、逐行说明都能命中）、**加载更早的记录**（游标分页）、每轮**导出 Markdown**、每轮**删除**（连同该轮追问）
-- 管理员或教师登录后右上角进入**教学看板**（`/dashboard`）：活跃用户、回答类型分布、**高分与低分回答**（4–5 星与 1–2 星各展示最多 3 条，可按时间范围与班级筛选、一键导出全部）、**高频提问知识点**（默认最近 7 天，可切每月或自选起止日期，也可按班级筛选；AI 清洗学生提问后提炼知识点，通常 3 个左右、随数据浮动，不展示原提问）、敏感提问预警处理与 CSV 导出；管理员还可在看板底部「教师与班级」里给教师账号分配任课班级
+- 管理员或教师登录后右上角进入**教学看板**（`/dashboard`）：活跃用户、回答类型分布、**高分与低分回答**（4–5 星与 1–2 星各展示最多 3 条，可按时间范围与班级筛选、一键导出全部）、**高频提问知识点**（默认最近 7 天，可切每月或自选起止日期，也可按班级筛选；AI 清洗学生提问后提炼知识点，通常 3 个左右、随数据浮动，不展示原提问）、敏感提问预警处理与 CSV 导出；管理员还可在看板里管理班级（新建 / 改名 / 删除）并给教师账号分配任课班级。看板还提供按天使用趋势（含较上期对比）、学生明细下钻、一键生成教学周报（Markdown 导出）、高频知识点编辑（重命名 / 置顶 / 删除 / 合并 / 手动添加）、预警级别筛选与按类型统计、高分低分回答的回复正文展示与教师批注
 - 右上角有**退出登录**：清掉本地登录态、断开 socket 并回到登录页，服务端同时注销该设备的刷新令牌
 - 键盘可达（Enter / 空格可展开轮次、切换入口、填写推荐追问，星级评分是按钮）并做了移动端响应式适配
 
 ### 账号与角色（学生 / 教师 / 管理员）
 
 - 登录 / 注册页顶部可切换**学生**或**教师**入口；入口与账号角色不匹配时不会登录成功，会提示切到正确的入口（`RoleMismatch`），且校验放在密码通过之后，避免向猜密码的人暴露角色
-- 学生注册需填写**班级**（如「2023 级 1 班」，必填，最多 50 字）；教师注册不填班级，初始没有任课班级，由管理员在看板「教师与班级」卡片里分配（可分配多个，逗号 / 分号 / 换行分隔，最多 20 个）
+- 学生注册需选择**班级**：下拉列出已有班级（由管理员「班级管理」卡片维护或学生注册自动建档），也可选「其他班级」手动填写（必填，最多 50 字）；教师注册不填班级，初始没有任课班级，由管理员在看板「教师与班级」卡片里分配（可分配多个，逗号 / 分号 / 换行分隔，最多 20 个）
+- **个人大模型 API Key**：教师与管理员可在看板「个人大模型 API Key」卡片配置自己的 DeepSeek Key（AES-256-GCM 加密存储、只回显掩码、支持连通性测试与清除），其发起的生成与知识点提炼优先使用个人 Key，否则回退平台 Key
+- **学生端**：工作区左侧有「我的学习档案」（累计回答、活跃天数、评分、常问类型与最近 7 天趋势）与「我的收藏」（回答下方 ☆ 收藏）；输入问题时对过短、偏题或敏感内容给出温和提示（不阻止提交）
 - 看板数据按角色收窄：管理员默认看全校，可切换某个班级；教师只能看到自己被分配班级的学生数据（活跃用户、类型分布、高分/低分回答、高频提问知识点、敏感预警），请求未分配的班级会被直接拒绝（403）
 - 管理员账号不开放自助注册（注册接口只接受 `student` / `teacher`）：先注册一个学生或教师账号，再在库里把它的 `role` 改成 `admin`（或由已有管理员调用 `POST /api/admin/update-user-role` 提升）
 - 老的 `user` 角色继续可用：登录时视为学生入口，看板统计里按学生口径处理
@@ -299,6 +301,10 @@ mongosh "mongodb://localhost:27017/CodePilot" --eval 'db.users.updateOne({userna
 | `JWT_SECRET` | 独立的 JWT 签名密钥，**至少 16 位且不能与 `SESSION_EXPIRY` 相同**；缺失或不合规启动直接失败 |
 | `CODEX_FIRST_TOKEN_TIMEOUT_MS` / `CODEX_TOTAL_TIMEOUT_MS` | 模型流式调用首字超时 / 总超时（毫秒，可选，默认 20000 / 45000） |
 | `BASE_URL` | 模型接口地址，默认 `https://api.deepseek.com` |
+| `DEEPSEEK_MODEL` | 平台默认模型型号（默认 `deepseek-flash`），换型号只改这一项 |
+| `MODEL_KEY_SECRET` | 个人 API Key 加密主密钥（可选；留空回退 `JWT_SECRET`，配置后不要随意更换） |
+| `METRICS_TOKEN` | `/metrics` 访问令牌（可选；配置后需带 `Authorization: Bearer <token>`） |
+| `RATE_LIMIT_SHARED` | 设为 `1` 时把限流计数存 MongoDB（`rate_limits`）以支持多实例，默认内存限流 |
 | `SESSION_EXPIRY` | 会话有效期（秒） |
 | `REFRESH_TOKEN_EXPIRY` | 刷新令牌有效期（秒） |
 | `REFRESH_TOKEN_SECRET` / `COOKIE_SECRET` | 刷新令牌 / Cookie 签名密钥，请自行改成随机串 |
@@ -457,7 +463,7 @@ mongosh "mongodb://localhost:27017/CodePilot" --eval 'db.users.updateOne({userna
 - 后端没有 `fix-code-reply`，错误诊断的追问按一次新的诊断提交处理；前端把它归到同一轮窗口里显示，评分写它自己的记录 id。
 - 只支持 npm 安装。原来的 `yarn.lock` 语法损坏（yarn 解析到第 10079 行直接报 `Invalid value type`），已从仓库移除，`lerna.json` 也改成 `npmClient: "npm"`；用 yarn 会绕过 `package-lock.json` 重新解析一套版本，不保证能复现。
 - `utils/env.ts` 把 `OPENAI_ORG_ID` 作为必填项检查，但 DeepSeek 接口并不需要它；模板里留空即可，不要删除这一行。
-- 前端只做了本地开发配置，生产构建与部署（CSP、缓存、反向代理）尚未配置。
+- 生产部署提供 `deploy/nginx.conf`（HTTPS、CSP 与安全头）与 `docker-compose.yml` 样例，正式上线前仍需替换域名、证书与密钥；Socket 并发计数仍为进程内实现，多实例部署需在 Nginx 配置会话粘性。
 
 ---
 
@@ -468,15 +474,17 @@ mongosh "mongodb://localhost:27017/CodePilot" --eval 'db.users.updateOne({userna
 ```bash
 npm test               # 依次运行服务端与客户端单元测试
 npm run check:secrets  # 扫描 git 跟踪文件里的疑似密钥
+npm run lint           # 根级 ESLint 检查（0 error，历史遗留以 warning 呈现）
+npm run test:e2e       # Playwright 端到端冒烟（需先启动后端与前端预览，可用 E2E_BASE_URL 指定地址）
 ```
 
-- 服务端测试在 `packages/server/tests`：回答标记解析器兜底（`parsers.test.ts`）、内存限流（`rate-limit.test.ts`）、响应归属与类型白名单（`ownership.test.ts`）、高频提问的日期范围/清洗去重/提示词与结果解析（`frequent-topics.test.ts`）、账号角色与班级/登录入口校验（`accounts.test.ts`）、看板班级范围解析与缓存键（`class-scope.test.ts`）。
-- 客户端测试在 `packages/client/tests`：回答文本转义与渲染（`text.test.ts`）、历史记录还原（`history.test.ts`）、Markdown 导出与搜索/归并（`export.test.ts`）、看板数据整理、CSV（含高分/低分导出）与高频提问时间范围（`dashboard-utils.test.ts`）。
+- 服务端测试在 `packages/server/tests`：回答标记解析器兜底、内存/回退限流（`rate-limit.test.ts`）、响应归属与类型白名单、高频提问、账号角色与班级范围，以及新增的密钥加解密与掩码（`crypto.test.ts`）、趋势/回复正文提取（`analytics.test.ts`）和运行指标（`metrics.test.ts`），共 37 项。
+- 客户端测试在 `packages/client/tests`：回答文本转义与渲染、历史记录还原、Markdown 导出与搜索/归并、看板数据整理与 CSV（含回复正文列）、周报 Markdown、较上期百分比与提问提示规则（`question-hint.test.ts`），共 26 项。
 - 测试用 Node 内置的 `node:test`，通过 ts-node 直接转译 TypeScript，不需要额外测试框架；测试不连接 MongoDB，也不调用模型接口。
 
 ### 持续集成
 
-`.github/workflows/ci.yml` 在 push 到 `main` 与 Pull Request 时运行三个任务：密钥扫描、服务端（`tsc --noEmit` + `npm test --workspace server`）、客户端（`tsc --noEmit` + `npm test --workspace client` + `npm run build --workspace client`）。
+`.github/workflows/ci.yml` 在 push 到 `main` 与 Pull Request 时运行五个任务：密钥扫描、ESLint、服务端（`tsc --noEmit` + 单元测试）、客户端（`tsc --noEmit` + 单元测试 + 生产构建）、Playwright 端到端冒烟（带 MongoDB 服务容器，覆盖登录/注册选班/进入看板与提问提示）。服务端覆盖率可用 `npm run test:coverage --workspace server` 查看（Node 内置覆盖率）。
 
 ---
 

@@ -2,6 +2,7 @@ import express from "express";
 import jwt from "jsonwebtoken";
 import passport from "passport";
 
+import { ClassModel } from "../models/class";
 import { getUserData, UserModel } from "../models/user";
 import {
     canUsePortal,
@@ -10,10 +11,10 @@ import {
 } from "../utils/accounts";
 import env from "../utils/env";
 import {
-    bump,
+    bumpAny,
     limitByIp,
-    peek,
-    resetKey,
+    peekAny,
+    resetKeyAny,
 } from "../utils/rate-limit";
 import {
     COOKIE_OPTIONS,
@@ -60,7 +61,31 @@ const trimRefreshTokens = (user: any) => {
     }
 };
 
-loginRouter.post("/signup", signupIpLimiter, (req, res) => {
+/* 注册页班级下拉：公开只返回班级名称（不含学生信息），供学生选班注册 */
+loginRouter.get("/classes", async (req, res) => {
+    try {
+        const [docs, legacy] = await Promise.all([
+            ClassModel.find({}).select("name").lean().exec(),
+            UserModel.distinct("className", { className: { $ne: "" } }),
+        ]);
+        const names = Array.from(
+            new Set([
+                ...docs.map((d: any) => String(d.name || "")),
+                ...legacy.map((n: any) => String(n || "")),
+            ])
+        )
+            .map((n) => n.replace(/\s+/g, " ").trim())
+            .filter(Boolean)
+            .sort((a, b) => a.localeCompare(b))
+            .slice(0, 200);
+        res.json({ success: true, classes: names });
+    } catch (error: any) {
+        console.error("load public classes failed:", error?.message || error);
+        res.status(500).json({ success: false, classes: [] });
+    }
+});
+
+loginRouter.post("/signup", signupIpLimiter, async (req, res) => {
     const { username, password, firstName, lastName } = req.body || {};
 
     const cleanUsername =
@@ -90,6 +115,18 @@ loginRouter.post("/signup", signupIpLimiter, (req, res) => {
             message: "请填写班级",
         });
         return;
+    }
+    /* 学生选了一个尚未入库的班级（例如新开课首次注册）时自动建档，保证班级实体存在 */
+    if (role === "student" && className) {
+        try {
+            await ClassModel.updateOne(
+                { name: className },
+                { $setOnInsert: { name: className, createdBy: "signup" } },
+                { upsert: true }
+            ).exec();
+        } catch (err) {
+            /* 并发注册同名班级时的唯一键冲突忽略即可 */
+        }
     }
 
     if (!USERNAME_RE.test(cleanUsername)) {
@@ -167,7 +204,7 @@ loginRouter.post("/signup", signupIpLimiter, (req, res) => {
     );
 });
 
-loginRouter.post("/login", loginIpLimiter, (req: any, res: any, next) => {
+loginRouter.post("/login", loginIpLimiter, async (req: any, res: any, next) => {
     const { username, password } = req.body || {};
     /* 登录入口：student / teacher（未传时不限制，兼容旧客户端） */
     const portal = req.body?.role;
@@ -189,7 +226,7 @@ loginRouter.post("/login", loginIpLimiter, (req: any, res: any, next) => {
     const ip = req.ip || req.socket?.remoteAddress || "unknown";
     const key = failKey(ip, cleanUsername);
 
-    const gate = peek(key, LOGIN_FAIL_MAX);
+    const gate = await peekAny(key, LOGIN_FAIL_MAX);
     if (!gate.allowed) {
         res.setHeader("Retry-After", String(gate.retryAfter));
         res.status(429).json({
@@ -200,11 +237,11 @@ loginRouter.post("/login", loginIpLimiter, (req: any, res: any, next) => {
         return;
     }
 
-    passport.authenticate("local", (err: any, user: any) => {
+    passport.authenticate("local", async (err: any, user: any) => {
         if (err) return next(err);
 
         if (!user) {
-            bump(key, LOGIN_FAIL_WINDOW_MS);
+            await bumpAny(key, LOGIN_FAIL_WINDOW_MS);
             res.status(401).json({
                 success: false,
                 message: "用户名或密码错误",
@@ -214,7 +251,7 @@ loginRouter.post("/login", loginIpLimiter, (req: any, res: any, next) => {
 
         /* 密码正确后再检查入口与角色是否匹配，避免把角色信息暴露给猜密码的人 */
         if (!canUsePortal(user.role, portal)) {
-            resetKey(key);
+            await resetKeyAny(key);
             res.status(403).json({
                 success: false,
                 name: "RoleMismatch",
@@ -226,7 +263,7 @@ loginRouter.post("/login", loginIpLimiter, (req: any, res: any, next) => {
             return;
         }
 
-        resetKey(key);
+        await resetKeyAny(key);
 
         const token = getToken({ _id: user._id });
         const refreshToken = getRefreshToken({ _id: user._id });

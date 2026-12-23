@@ -1,4 +1,4 @@
-import { openai } from "./codex";
+import { createModelClient, openai } from "./codex";
 
 /** 与 codex-prompts 里各 prompt 构造出的结构兼容 */
 export interface StreamPrompt {
@@ -16,6 +16,8 @@ export interface StreamOptions {
     signal?: AbortSignal;
     firstTokenTimeoutMs?: number;
     totalTimeoutMs?: number;
+    /* 管理员 / 教师的个人 API Key；不传则用平台 Key */
+    apiKey?: string;
 }
 
 export interface StreamResult {
@@ -88,7 +90,8 @@ export const streamCompletion = async (
     let completionTokens = 0;
 
     try {
-        const stream = await openai.chat.completions.create(
+        const client = options.apiKey ? createModelClient(options.apiKey) : openai;
+        const stream = await client.chat.completions.create(
             {
                 model: prompt.model,
                 messages: prompt.messages,

@@ -112,6 +112,10 @@ cp packages/client/.env.example packages/client/.env
 \endhead
 \code{CODEX\_FIRST\_TOKEN\_TIMEOUT\_MS} & 首字超时（毫秒），默认 20000。 \\
 \code{CODEX\_TOTAL\_TIMEOUT\_MS} & 整轮超时（毫秒），默认 45000。 \\
+\code{DEEPSEEK\_MODEL} & 平台默认模型型号，默认 \code{deepseek-flash}；换型号只改此变量。 \\
+\code{MODEL\_KEY\_SECRET} & 个人 API Key 加密主密钥；留空时回退 \code{JWT\_SECRET}。配置后不要随意更换，否则已保存的 Key 无法解密。 \\
+\code{METRICS\_TOKEN} & \code{/metrics} 访问令牌；留空则公开，配置后需 \code{Authorization: Bearer <token>}。 \\
+\code{RATE\_LIMIT\_SHARED} & 设为 \code{1} 或 \code{true} 时把限流计数存入 MongoDB（\code{rate\_limits} 集合），适合多实例；留空沿用内存限流。 \\
 \code{CLANG\_FORMAT\_PATH} & clang-format 的绝对路径；为空时在 \code{PATH} 中查找。 \\
 \code{NODE\_ENV} & 开发环境为 \code{development}。 \\
 \bottomrule
@@ -142,6 +146,20 @@ cp packages/client/.env.example packages/client/.env
   \item 后端无法连接数据库时会输出 \code{[Terminating] Error connecting to MongoDB} 并退出，不会监听端口。
   \item 可用 \code{mongosh --eval "db.runCommand({ping:1})"} 或 \code{netstat -ano | findstr :27017} 检查。
 \end{itemize}
+
+\textbf{生产环境开启认证。}仓库自带的 \code{docker-compose.yml} 样例与本地开发默认不启用数据库认证，仅适合受信任的课堂内网；如数据库端口可能被外部访问，请在 MongoDB 启用访问控制：
+
+\begin{enumerate}
+  \item 在 \code{mongod.conf} 中设置 \code{security.authorization: enabled} 并重启。
+  \item 创建业务账号并授予 \code{CodePilot} 库的 \code{readWrite} 权限，例如：
+\begin{lstlisting}[style=base]
+use CodePilot
+db.createUser({ user: "codepilot", pwd: "<strong-password>",
+  roles: [{ role: "readWrite", db: "CodePilot" }] })
+\end{lstlisting}
+  \item 将 \code{MONGODB\_URI} 改为带认证的连接串：\code{mongodb://\allowbreak codepilot:<password>@\allowbreak localhost:27017/\allowbreak CodePilot?authSource=CodePilot}。
+  \item 使用 Docker Compose 时，为 \code{mongo} 服务设置 \code{MONGO\_\allowbreak INITDB\_\allowbreak ROOT\_\allowbreak USERNAME} / \code{MONGO\_\allowbreak INITDB\_\allowbreak ROOT\_\allowbreak PASSWORD}（或初始化业务账号脚本），并把 \code{server} 服务的 \code{MONGODB\_URI} 同步改为上述认证串。
+\end{enumerate}
 
 \subsubsection{数据迁移}
 
@@ -212,7 +230,7 @@ pm2 startup
 \end{lstlisting}
 
 \begin{quote}
-当前版本的频率限制器、Socket 并发计数与高频提问缓存都位于进程内存，因此\textbf{建议单实例部署}。多实例需要共享存储或会话粘性，见第~\ref{sec:scaling} 节。
+Socket 并发计数仍位于进程内存，因此\textbf{单实例最稳妥}。如需多实例，请开启 \code{RATE\_LIMIT\_SHARED=1} 共享限流计数，并在 Nginx 中配置会话粘性，见第~\ref{sec:scaling} 节。也可直接使用仓库根目录的 \code{docker-compose.yml} 样例。
 \end{quote}
 
 \subsubsection{Nginx 反向代理（可选）}
@@ -249,7 +267,7 @@ server {
 }
 \end{lstlisting}
 
-启用站点后执行 \code{nginx -t \&\& systemctl reload nginx}。生产环境还应配置 HTTPS 证书与安全响应头。
+启用站点后执行 \code{nginx -t \&\& systemctl reload nginx}。仓库的 \code{deploy/nginx.conf} 提供了完整样例：HTTPS 证书与跳转、CSP 与常用安全响应头、静态文件缓存、\code{/api} 与 \code{/socket.io} 反向代理以及 \code{/metrics} 访问控制。
 
 \subsection{健康检查与自检}
 
@@ -296,6 +314,7 @@ server {
   \item 使用外部探针定期请求 \code{/healthz}，连续失败后告警。
   \item 关注 \code{generation} 日志中的耗时与 token 用量，以及 \code{truncated} 事件数量。
   \item 关注 429 / 5xx 比例与进程内存占用。
+  \item \textbf{Prometheus 指标。}\code{GET /metrics} 以 Prometheus 文本格式输出：HTTP 请求计数（按方法与状态码）、请求耗时累计、5xx 数、模型生成次数与失败数（按类型）、生成耗时累计、预警数、进程内存与运行时间。配置 \code{METRICS\_TOKEN} 后需携带 \code{Authorization: Bearer <token>}。示例采集配置见下文。
   \item 可使用 PM2 内置监控：\code{pm2 status}、\code{pm2 logs codepilot-server}、\code{pm2 monit}。
 \end{itemize}
 
@@ -324,17 +343,13 @@ server {
 
 \subsubsection{数据库备份脚本}
 
+仓库提供 \code{scripts/backup.sh}，支持通过环境变量配置数据库、备份目录与保留天数（\code{BACKUP\_DIR}、\code{MONGODB\_URI}、\code{RETENTION\_DAYS}，默认保留 30 天）：
+
 \begin{lstlisting}[style=base,language=bash]
-#!/bin/bash
-BACKUP_DIR="/backup/codepilot"
-DATE=$(date +%Y%m%d_%H%M%S)
-mkdir -p "$BACKUP_DIR"
-mongodump --db CodePilot --out "$BACKUP_DIR/$DATE"
-tar -czf "$BACKUP_DIR/codepilot_$DATE.tar.gz" -C "$BACKUP_DIR/$DATE" .
-rm -rf "$BACKUP_DIR/$DATE"
-find "$BACKUP_DIR" -name "codepilot_*.tar.gz" -mtime +30 -delete
-echo "Backup completed: codepilot_$DATE.tar.gz"
+BACKUP_DIR=/backup/codepilot MONGODB_URI="mongodb://localhost:27017/CodePilot" ./scripts/backup.sh
 \end{lstlisting}
+
+脚本会执行 \code{mongodump}、压缩为 \code{codepilot\_<时间戳>.tar.gz}、清理过期归档，失败时以非零状态码退出。另提供 \code{packages/server/scripts/archive-old-responses.ts} 作为把超过指定天数的回答归档后清理的示例（先备份再运行）。
 
 Cron 示例（每日 02:00）：
 
@@ -392,13 +407,13 @@ mongorestore --db CodePilot --drop /tmp/restore/CodePilot
   \item \textbf{索引。}\code{responses} 有用于游标分页历史的复合索引 \code{\{ userId: 1, time: -1 \}}；\code{users.username} 有唯一索引。
   \item \textbf{响应裁剪。}历史接口省略 \code{raw} 字段，只返回渲染所需字段。
   \item \textbf{前端分包。}CodeMirror 编辑器按需加载（生产构建约 429.75 KiB，gzip 140.79 KiB），首屏主包约 360.85 KiB（gzip 105.82 KiB），样式约 69.71 KiB（gzip 12.93 KiB）。
-  \item \textbf{缓存。}高频提问知识点按「范围 + 语言 + 班级范围」缓存 10 分钟，最多 40 条；同一键的并发请求合并为一次模型调用。
+  \item \textbf{缓存。}高频提问知识点持久化在 \code{topicdigests} 集合，按「范围 + 语言 + 班级范围」缓存 10 分钟；同一键的并发请求合并为一次模型调用。
   \item \textbf{看板查询。}每次请求解析一次班级范围，按班级列表查出学生 ID；随后每个查询使用 \code{userId: \{\$in: userIds\}}，在班级列表增长时仍保持选择性。
-  \item \textbf{频率限制。}内存频率限制器按窗口过期并定期清理，适合单进程部署。
+  \item \textbf{频率限制。}默认使用内存频率限制器（按窗口过期并定期清理，适合单进程）；设置 \code{RATE\_LIMIT\_SHARED=1} 后登录失败计数与 HTTP 限流改用 MongoDB \code{rate\_limits} 集合（\code{resetAt} 上建 TTL 索引自动清理），多实例共享额度。
   \item \textbf{扩展说明。}多实例部署需要：
   \begin{enumerate}
     \item 在 Nginx 中启用基于 IP 的会话粘性（\code{ip\_hash}），或接入 Socket.IO Redis 适配器，使同一连接的握手与事件到达同一实例；
-    \item 用共享存储（如 Redis）替换内存频率限制器与高频提问缓存，或接受单实例限额；
+    \item 开启 \code{RATE\_LIMIT\_SHARED=1} 共享频率限制计数（socket 并发计数仍为单实例上限）；
     \item 各实例共享同一个 MongoDB。
   \end{enumerate}
 \end{itemize}
@@ -475,3 +490,17 @@ curl http://localhost:30001/healthz
   \item 问题反馈：通过仓库 issues 提交，附上时间、现象、请求 ID 与相关日志（不要粘贴 API 密钥或 \code{.env} 内容）。
   \item 紧急情况：先保留日志；必要时停止服务并从最近的备份恢复。
 \end{itemize}
+
+\subsubsection{Prometheus 采集示例}
+
+\begin{lstlisting}[style=base]
+scrape_configs:
+  - job_name: codepilot
+    metrics_path: /metrics
+    authorization:
+      credentials: <METRICS_TOKEN if set>
+    static_configs:
+      - targets: ["127.0.0.1:30001"]
+\end{lstlisting}
+
+若未设置 \code{METRICS\_TOKEN}，删除 \code{authorization} 段即可。

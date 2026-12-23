@@ -51,24 +51,30 @@ CodePilot/
 |   |   |   |-- components/codepilot-assistant.tsx   # three-entry workspace
 |   |   |   |-- components/navigation.tsx            # layout navigation (dashboard link, sign out)
 |   |   |   |-- components/codepilot/               # widgets, history, text, export, code-editor
-|   |   |   |-- components/admin-dashboard.tsx       # teaching dashboard (highlights, topics, teachers)
-|   |   |   |-- components/dashboard-utils.ts        # pure dashboard helpers, CSV, date ranges
+|   |   |   |-- components/admin-dashboard.tsx       # teaching dashboard (highlights, topics, teachers, alerts)
+|   |   |   |-- components/dashboard-panels.tsx      # model key, classes, trends, students, weekly report
+|   |   |   |-- components/learning-panel.tsx        # student learning profile and bookmarks
+|   |   |   |-- components/question-hint.ts          # instant question quality hint
+|   |   |   |-- components/dashboard-utils.ts        # pure dashboard helpers, CSV, date ranges, weekly report
 |   |   |   |-- i18n/{dictionary.ts,index.tsx}       # bilingual dictionary and context
 |   |   |   |-- routes/                              # login (student/teacher portal), home, dashboard, analyze, summary, response
-|   |   |   `-- styles/                              # codepilot.css, admin.css, ...
+|   |   |   `-- styles/                              # codepilot.css, admin.css, extras.css
 |   |   `-- tests/                                   # client unit tests
 |   `-- server/                      # Express + Socket.IO + TypeScript
-|       |-- server.ts                # entry, middleware, routes, health check, graceful shutdown
+|       |-- server.ts                # entry, middleware, routes, /metrics, health check, graceful shutdown
 |       |-- routes/                  # login-router, response-router, admin-router, codex-router
 |       |-- sockets/                 # socket-handler, question-guard, codex-reader, handlers/*
 |       |-- codex-prompts/           # prompts and shared/{parsers,language,agents}.ts
-|       |-- services/frequent-topics.ts   # cleaning, distillation and cache
-|       |-- utils/                   # env, strategy, rate-limit, ownership, codex-stream, frequent-topics, accounts, class-scope
-|       |-- models/                  # user, response, alert
-|       |-- scripts/migrate-user-responses.ts
+|       |-- services/frequent-topics.ts   # cleaning, distillation, persistent cache and editing
+|       |-- utils/                   # env, strategy, rate-limit, ownership, codex-stream, frequent-topics, accounts, class-scope, crypto, model-key, analytics, metrics
+|       |-- models/                  # user, response, alert, class, topic-digest
+|       |-- scripts/                 # migrate-user-responses.ts, archive-old-responses.ts
 |       `-- tests/                   # server unit tests
-|-- scripts/check-secrets.mjs        # secret scan
-|-- .github/workflows/ci.yml         # CI: secret scan / server / client
+|-- e2e/                             # Playwright smoke tests (helpers.ts, smoke.spec.ts)
+|-- deploy/                          # Dockerfile.server, Dockerfile.client, nginx.conf
+|-- docker-compose.yml               # mongo + server + client deployment sample
+|-- scripts/                         # check-secrets.mjs, backup.sh
+|-- .github/workflows/ci.yml         # CI: secrets / lint / server / client / e2e
 `-- .githooks/pre-commit             # blocks .env and secrets before commit
 \end{lstlisting}
 
@@ -100,7 +106,7 @@ CI & GitHub Actions & --- & Secret scan, server and client jobs. \\
 \bottomrule
 \end{longtable}
 
-\noindent Note: Redis, Nginx reverse proxying and Monaco Editor from the earlier design are not used in the current version. Rate limiting and the frequent-topic cache are in-process structures. Nginx is presented only as an optional deployment component in the Operations Manual.
+\noindent Note: Redis and Monaco Editor from the earlier design are not used in the current version. Rate limiting defaults to in-process counters and switches to MongoDB-backed shared counters when \code{RATE\_LIMIT\_SHARED=1} for multi-instance deployment. Frequent topics are persisted in the \code{topicdigests} collection. Nginx and Docker Compose are provided as optional deployment samples (see the Operations Manual).
 
 \subsection{Module Design}
 
@@ -129,7 +135,7 @@ Entry handlers & \code{sockets/\allowbreak handlers/\allowbreak \{ask,\allowbrea
 Prompts and parser & \code{codex-prompts/\allowbreak*}, \code{shared/\allowbreak \{parsers,\allowbreak language,\allowbreak agents\}.ts} & Prompt templates, Chinese/English output rules, answer marker parser, C formatting and comment cleanup. \\
 Question guard & \code{sockets/question-guard.ts} & Three-way classification (keyword pre-screen plus model classifier), sensitive alert records with deduplication, suggestion anchoring. \\
 Frequent topics & \code{services/frequent-topics.ts}, \code{utils/\allowbreak frequent-topics.ts} & Date-range normalisation, question cleaning and deduplication, class-scoped user filter, prompt construction, result parsing, 10-minute cache per range + language + class scope and in-flight merging. \\
-Models & \code{models/\allowbreak \{user,\allowbreak response,\allowbreak alert\}.ts} & Collection schemas and indexes (\code{users.className}, \code{users.classes}, role enum). \\
+Models & \code{models/\allowbreak \{user,\allowbreak response,\allowbreak alert,\allowbreak class,\allowbreak topic-digest\}.ts} & Collection schemas and indexes (\code{users.className}, \code{users.classes}, role enum). \\
 Utilities & \code{utils/ownership.ts}, \code{utils/rate-limit.ts} & Response ownership check, type whitelist with \code{-vN} suffix support, in-memory rate limiter. \\
 Migration & \code{scripts/\allowbreak migrate-\allowbreak user-\allowbreak responses.ts} & Backfills \code{userId} from legacy \code{users.responses} records into the \code{responses} collection and copies the class note kept in a student's \code{lastName} into \code{className}. \\
 \bottomrule
@@ -164,11 +170,11 @@ Pages & \code{routes/\allowbreak \{login-page,\allowbreak home-page,\allowbreak 
 \begin{figure}[H]
   \centering
   \includegraphics[width=\linewidth]{fig-data-model.png}
-  \caption{MongoDB document model: users, responses and alerts.}
+  \caption{MongoDB document model: users, responses, alerts, classes, topicdigests and rate\_limits.}
   \label{fig:data-model}
 \end{figure}
 
-Three collections are used. \code{users} stores accounts, roles, the student's class or the teacher's assigned classes, toolbox and research flags and the list of refresh tokens. \code{responses} stores one document per round, including the question, code, original code, language, parsed structured answer, in-round follow-ups, rating and manual annotation slots. \code{alerts} stores sensitive-question records for the teacher dashboard.
+Six collections are used. \code{users} stores accounts, roles, the student's class or the teacher's assigned classes, toolbox and research flags, the refresh-token list and the encrypted personal model API key. \code{responses} stores one document per round, including the question, code, original code, language, parsed structured answer, in-round follow-ups, rating (with teacher notes), bookmark flags and manual annotation slots. \code{alerts} stores sensitive-question records for the teacher dashboard. \code{classes} stores class entities, \code{topicdigests} stores frequent-topic digests per range, and \code{rate\_limits} holds TTL-expiring counters when shared rate limiting is enabled.
 
 \subsubsection{\code{users} Collection}
 
@@ -570,4 +576,76 @@ Field lengths & Question $\leq$ 2000 characters, code $\leq$ 20000 characters, u
   \label{fig:deployment-sdd}
 \end{figure}
 
-The recommended minimal deployment uses Nginx for HTTPS termination, static client files and reverse proxying of \code{/api} and \code{/socket.io}; a Node.js process supervised by PM2 or systemd on port 30001; and a separately deployed MongoDB with daily backups. Scaling to multiple instances requires handling Socket.IO sticky sessions and sharing the in-memory rate limiter. Detailed steps are given in the Operations Manual.
+The recommended minimal deployment uses Nginx for HTTPS termination, static client files and reverse proxying of \code{/api} and \code{/socket.io}; a Node.js process supervised by PM2 or systemd on port 30001; and a separately deployed MongoDB with daily backups. The repository provides sample \code{docker-compose.yml} and \code{deploy/nginx.conf} files. Scaling to multiple instances requires sticky Socket.IO sessions and \code{RATE\_LIMIT\_SHARED=1} to share rate-limit counters. Detailed steps are given in the Operations Manual.
+
+\subsection{Extended Design (Operational Loop, Personalisation and Engineering)}
+
+\subsubsection{New Server Modules and Files}
+
+\begin{longtable}{@{}p{3.0cm}p{5.0cm}p{7.6cm}@{}}
+\toprule
+\tabhead{Module} & \tabhead{File} & \tabhead{Responsibility} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Module} & \tabhead{File} & \tabhead{Responsibility} \\
+\midrule
+\endhead
+Key encryption & \code{utils/crypto.ts} & AES-256-GCM encryption/decryption (\code{v1:iv:tag:cipher}), masking and key-format validation; master key from \code{MODEL\_KEY\_SECRET}, falling back to \code{JWT\_SECRET}. \\
+Personal key lookup & \code{utils/model-key.ts} & \code{resolveUserModelKey(userId)} lazily loads and decrypts the personal key, returning \code{undefined} to fall back to the platform key. \\
+Model client & \code{utils/codex.ts} & Exports \code{MODEL\_NAME} (from \code{DEEPSEEK\_MODEL}, default \code{deepseek-flash}), the platform client and \code{createModelClient(apiKey, timeoutMs)}. \\
+Analytics and export & \code{utils/analytics.ts} & Date keys, trend series, type buckets and reply extraction \code{extractReplyText}. \\
+Metrics & \code{utils/metrics.ts} & HTTP, generation and alert counters rendered in Prometheus text format. \\
+Class and topic models & \code{models/class.ts}, \code{models/topic-digest.ts} & Schemas for the \code{classes} and \code{topicdigests} collections. \\
+Topic persistence & \code{services/frequent-topics.ts} & 10-minute database cache, in-flight merging, pinned-topic retention and edit actions (update/pin/delete/merge/add). \\
+Shared rate limiting & \code{utils/rate-limit.ts} & In-process limiter plus MongoDB \code{rate\_limits} counters switched by \code{RATE\_LIMIT\_SHARED}. \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{New Data Fields and Collections}
+
+\begin{itemize}
+  \item \code{users} adds \code{modelApiKey} (ciphertext) and \code{modelApiKeyUpdatedAt}; API user data only exposes \code{hasModelKey} and \code{modelApiKeyPreview}, and serialisation removes the ciphertext.
+  \item \code{responses} adds \code{bookmarked} and \code{bookmarkedAt}; \code{feedback} gains an optional \code{note} for teacher annotations.
+  \item \code{classes}: unique \code{name}, \code{createdBy} and timestamps. Administrators can create, rename and delete; renaming cascades to student \code{className} and teacher \code{classes}; referenced classes cannot be deleted.
+  \item \code{topicdigests}: unique \code{key} (\code{from|to|lang|scopeKey}) storing \code{topics[\{id, name, summary, count, pinned\}]}, totals, \code{generatedAt}, \code{editedAt} and \code{editedBy}.
+  \item \code{rate\_limits}: \code{\_id} is the limiter key, documents hold \code{count} and \code{resetAt} with a TTL index on \code{resetAt}.
+\end{itemize}
+
+\subsubsection{New Endpoints}
+
+\begin{longtable}{@{}p{1.4cm}p{6.6cm}p{7.6cm}@{}}
+\toprule
+\tabhead{Method} & \tabhead{Path} & \tabhead{Purpose} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{Method} & \tabhead{Path} & \tabhead{Purpose} \\
+\midrule
+\endhead
+GET & \code{/api/auth/classes} & Public class-name list for the sign-up dropdown. \\
+GET/\allowbreak POST/\allowbreak DELETE & \code{/api/admin/model-key} & Read personal-key status, save or remove the personal key (only a masked preview is returned). \\
+POST & \code{/api/admin/model-key/test} & Minimal model call with the supplied or stored personal key to test connectivity. \\
+POST & \code{/api/admin/classes}, \code{/classes/rename}, \code{/classes/delete} & Class entity management (admin only); conflicts return 409 and referenced classes return 400 \code{ClassInUse}. \\
+POST & \code{/api/admin/frequent-topics/edit} & Topic editing (update/pin/delete/merge/add); returns 409 \code{NoDigest} when no digest exists. \\
+POST & \code{/api/admin/feedback-note} & Save a teacher note on a high/low-rated answer, checking class scope. \\
+GET & \code{/api/admin/trends} & Daily answers and active-student trend with the previous equal-length period (\code{previous}). \\
+GET & \code{/api/admin/students} & In-scope student statistics (answers, last active, ratings and pending alerts). \\
+GET & \code{/api/admin/students/:id/summary} & Single-student detail: statistics, type distribution and recent 20 questions; out of scope returns 403. \\
+GET & \code{/api/admin/report} & Weekly report data (summary, types, trend, top students, highlights, alerts and topics). \\
+GET & \code{/api/responses/stats} & Student learning profile: totals, types, ratings, active days and 7-day trend. \\
+GET & \code{/api/responses/bookmarks} & Student bookmarks (up to 50, with reply excerpts). \\
+POST & \code{/api/responses/:id/bookmark} & Bookmark or unbookmark one of the caller's answers. \\
+GET & \code{/metrics} & Prometheus text metrics; requires a Bearer token when \code{METRICS\_TOKEN} is set. \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Security and Observability Additions}
+
+\begin{itemize}
+  \item Personal API keys are encrypted with AES-256-GCM using a scrypt-derived key from a separate master secret, so a database leak does not reveal them; decryption failure falls back to the platform key.
+  \item The model name is configured centrally through \code{DEEPSEEK\_MODEL}; prompts and entry handlers no longer hard-code it.
+  \item Beyond access logs, \code{/metrics} exposes request counts and cumulative latency, 5xx counts, generation counts and failures, cumulative generation duration, alert count and process memory/uptime; \code{METRICS\_TOKEN} can protect the endpoint.
+  \item With \code{RATE\_LIMIT\_SHARED=1}, login-failure counters and HTTP limits use atomic MongoDB updates shared across instances; when the database is unavailable the in-process limiter is used automatically.
+  \item The backup script \code{scripts/backup.sh} supports \code{mongodump} archives with retention; \code{packages/\allowbreak server/\allowbreak scripts/\allowbreak archive-old-responses.ts} can archive old responses as an example.
+\end{itemize}

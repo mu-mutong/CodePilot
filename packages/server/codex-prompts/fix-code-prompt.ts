@@ -1,3 +1,4 @@
+import { MODEL_NAME } from "../utils/codex";
 // If "ChatCompletionRequestMessage" is not exported by "openai", define it locally:
 export interface ChatCompletionRequestMessage {
     role: "system" | "user" | "assistant";
@@ -171,7 +172,7 @@ ${code}
     return {
         messages,
         stop: ["[STOP-end-fixed-code-STOP]"],
-        model: "deepseek-flash",
+        model: MODEL_NAME,
         temperature: 0.05,
         max_tokens: 2000,
         parser: (resTxt: string) => rawFixedCodeParser(resTxt),
@@ -361,7 +362,7 @@ ${
     return {
         messages,
         stop: ["[STOP-end-diff-fixed-code-STOP]"],
-        model: "deepseek-flash",
+        model: MODEL_NAME,
         temperature: 0.05,
         max_tokens: 2000,
         parser: (resTxt: string) => diffFixedCodeParser(resTxt),

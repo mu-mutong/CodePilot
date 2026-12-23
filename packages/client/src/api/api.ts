@@ -285,3 +285,43 @@ export const apiInitFollowUp = (
             len,
         }),
     });
+
+/* ===== 学生端：学习档案、收藏与错题本 ===== */
+
+export const apiGetMyStats = (token: string | null | undefined) =>
+    fetch(env.API_URL + "/api/responses/stats", {
+        method: "GET",
+        credentials: "include",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+        },
+    });
+
+export const apiGetBookmarks = (token: string | null | undefined) =>
+    fetch(env.API_URL + "/api/responses/bookmarks", {
+        method: "GET",
+        credentials: "include",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+        },
+    });
+
+export const apiSetBookmark = (
+    token: string | null | undefined,
+    responseId: string,
+    bookmarked: boolean
+) =>
+    fetch(
+        env.API_URL + "/api/responses/" + encodeURIComponent(responseId) + "/bookmark",
+        {
+            method: "POST",
+            credentials: "include",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ bookmarked }),
+        }
+    );

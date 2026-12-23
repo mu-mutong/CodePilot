@@ -21,3 +21,20 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
+# playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*.lof
+*.lot
+

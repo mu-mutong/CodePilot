@@ -51,24 +51,30 @@ CodePilot/
 |   |   |   |-- components/codepilot-assistant.tsx   # three-entry workspace
 |   |   |   |-- components/navigation.tsx            # layout navigation (dashboard link, sign out)
 |   |   |   |-- components/codepilot/               # widgets, history, text, export, code-editor
-|   |   |   |-- components/admin-dashboard.tsx       # teaching dashboard (highlights, topics, teachers)
-|   |   |   |-- components/dashboard-utils.ts        # pure dashboard helpers, CSV, date ranges
+|   |   |   |-- components/admin-dashboard.tsx       # teaching dashboard (highlights, topics, teachers, alerts)
+|   |   |   |-- components/dashboard-panels.tsx      # model key, classes, trends, students, weekly report
+|   |   |   |-- components/learning-panel.tsx        # student learning profile and bookmarks
+|   |   |   |-- components/question-hint.ts          # instant question quality hint
+|   |   |   |-- components/dashboard-utils.ts        # pure dashboard helpers, CSV, date ranges, weekly report
 |   |   |   |-- i18n/{dictionary.ts,index.tsx}       # bilingual dictionary and context
 |   |   |   |-- routes/                              # login (student/teacher portal), home, dashboard, analyze, summary, response
-|   |   |   `-- styles/                              # codepilot.css, admin.css, ...
+|   |   |   `-- styles/                              # codepilot.css, admin.css, extras.css
 |   |   `-- tests/                                   # client unit tests
 |   `-- server/                      # Express + Socket.IO + TypeScript
-|       |-- server.ts                # entry, middleware, routes, health check, graceful shutdown
+|       |-- server.ts                # entry, middleware, routes, /metrics, health check, graceful shutdown
 |       |-- routes/                  # login-router, response-router, admin-router, codex-router
 |       |-- sockets/                 # socket-handler, question-guard, codex-reader, handlers/*
 |       |-- codex-prompts/           # prompts and shared/{parsers,language,agents}.ts
-|       |-- services/frequent-topics.ts   # cleaning, distillation and cache
-|       |-- utils/                   # env, strategy, rate-limit, ownership, codex-stream, frequent-topics, accounts, class-scope
-|       |-- models/                  # user, response, alert
-|       |-- scripts/migrate-user-responses.ts
+|       |-- services/frequent-topics.ts   # cleaning, distillation, persistent cache and editing
+|       |-- utils/                   # env, strategy, rate-limit, ownership, codex-stream, frequent-topics, accounts, class-scope, crypto, model-key, analytics, metrics
+|       |-- models/                  # user, response, alert, class, topic-digest
+|       |-- scripts/                 # migrate-user-responses.ts, archive-old-responses.ts
 |       `-- tests/                   # server unit tests
-|-- scripts/check-secrets.mjs        # secret scan
-|-- .github/workflows/ci.yml         # CI: secret scan / server / client
+|-- e2e/                             # Playwright smoke tests (helpers.ts, smoke.spec.ts)
+|-- deploy/                          # Dockerfile.server, Dockerfile.client, nginx.conf
+|-- docker-compose.yml               # mongo + server + client deployment sample
+|-- scripts/                         # check-secrets.mjs, backup.sh
+|-- .github/workflows/ci.yml         # CI: secrets / lint / server / client / e2e
 `-- .githooks/pre-commit             # blocks .env and secrets before commit
 \end{lstlisting}
 
@@ -100,7 +106,7 @@ CI & GitHub Actions & --- & 密钥扫描、服务端与客户端任务。 \\
 \bottomrule
 \end{longtable}
 
-\noindent 说明：早期设计中的 Redis、Nginx 反向代理与 Monaco Editor 在当前版本中均未使用。频率限制与高频提问缓存为进程内结构；Nginx 仅在运维手册中作为可选部署组件出现。
+\noindent 说明：早期设计中的 Redis 与 Monaco Editor 在当前版本中均未使用。频率限制默认使用进程内结构，设置 \code{RATE\_LIMIT\_SHARED=1} 后可切换为 MongoDB 共享计数以支持多实例；高频提问结果持久化在 \code{topicdigests} 集合中；Nginx 与 Docker Compose 作为可选的部署样例提供（见运维维护手册）。
 
 \subsection{模块设计}
 
@@ -129,7 +135,7 @@ Socket 处理器 & \code{sockets/socket-handler.ts} & 握手认证、类型与�
 提示词与解析器 & \code{codex-prompts/\allowbreak*}, \code{shared/\allowbreak \{parsers,\allowbreak language,\allowbreak agents\}.ts} & 提示词模板、中英文输出规则、回答标记解析器、C 代码格式化与注释清理。 \\
 问题守卫 & \code{sockets/question-guard.ts} & 三分类（关键词预筛 + 模型分类器）、敏感预警记录与去重、建议锚定。 \\
 高频提问 & \code{services/frequent-topics.ts}, \code{utils/\allowbreak frequent-topics.ts} & 日期范围归一化、问题清洗与去重、按班级范围过滤用户、提示词构造、结果解析、按范围 + 语言 + 班级范围的 10 分钟缓存与并发合并。 \\
-数据模型 & \code{models/\allowbreak \{user,\allowbreak response,\allowbreak alert\}.ts} & 集合 Schema 与索引（\code{users.className}、\code{users.classes}、角色枚举）。 \\
+数据模型 & \code{models/\allowbreak \{user,\allowbreak response,\allowbreak alert,\allowbreak class,\allowbreak topic-digest\}.ts} & 集合 Schema 与索引（\code{users.className}、\code{users.classes}、角色枚举）。 \\
 工具函数 & \code{utils/ownership.ts}, \code{utils/rate-limit.ts} & 回答归属校验、支持 \code{-vN} 后缀的类型白名单、内存频率限制器。 \\
 数据迁移 & \code{scripts/\allowbreak migrate-\allowbreak user-\allowbreak responses.ts} & 把旧 \code{users.responses} 记录回填 \code{userId} 到 \code{responses} 集合，并把学生 \code{lastName} 中保存的班级备注复制到 \code{className}。 \\
 \bottomrule
@@ -164,11 +170,11 @@ Socket 处理器 & \code{sockets/socket-handler.ts} & 握手认证、类型与�
 \begin{figure}[H]
   \centering
   \includegraphics[width=\linewidth]{fig-data-model.png}
-  \caption{MongoDB 文档模型：users、responses 与 alerts。}
+  \caption{MongoDB 文档模型：users、responses、alerts、classes、topicdigests 与 rate\_limits。}
   \label{fig:data-model}
 \end{figure}
 
-系统使用三个集合。\code{users} 保存账号、角色、学生所属班级或教师被分配的班级、工具箱与研究标记以及刷新令牌列表；\code{responses} 每条文档对应一个轮次，包含问题、代码、原始代码、语言、解析后的结构化回答、轮次内追问、评分与人工标注槽位；\code{alerts} 保存供教师看板使用的敏感提问记录。
+系统使用六个集合。\code{users} 保存账号、角色、学生所属班级或教师被分配的班级、工具箱与研究标记、刷新令牌列表以及加密后的个人大模型 API Key；\code{responses} 每条文档对应一个轮次，包含问题、代码、原始代码、语言、解析后的结构化回答、轮次内追问、评分（含教师批注）、收藏标记与人工标注槽位；\code{alerts} 保存供教师看板使用的敏感提问记录；\code{classes} 保存班级实体；\code{topicdigests} 保存按时间范围持久化的高频知识点；\code{rate\_limits} 仅在开启共享限流时使用，保存带 TTL 的计数文档。
 
 \subsubsection{\code{users} 集合}
 
@@ -570,4 +576,76 @@ API（按 IP） & 每分钟 600 次。 \\
   \label{fig:deployment-sdd}
 \end{figure}
 
-推荐的最小部署使用 Nginx 完成 HTTPS 终止、静态客户端文件服务以及 \code{/api} 与 \code{/socket.io} 的反向代理；由 PM2 或 systemd 托管一个监听 30001 端口的 Node.js 进程；MongoDB 独立部署并每日备份。扩展到多实例时需要处理 Socket.IO 粘性会话并共享内存频率限制器。详细步骤见运维维护手册。
+推荐的最小部署使用 Nginx 完成 HTTPS 终止、静态客户端文件服务以及 \code{/api} 与 \code{/socket.io} 的反向代理；由 PM2 或 systemd 托管一个监听 30001 端口的 Node.js 进程；MongoDB 独立部署并每日备份。仓库提供了 \code{docker-compose.yml} 与 \code{deploy/nginx.conf} 样例。扩展到多实例时需要处理 Socket.IO 粘性会话，并设置 \code{RATE\_LIMIT\_SHARED=1} 共享频率限制计数。详细步骤见运维维护手册。
+
+\subsection{扩展设计（运营闭环、个性化与工程化）}
+
+\subsubsection{新增服务端模块与文件}
+
+\begin{longtable}{@{}p{3.0cm}p{5.0cm}p{7.6cm}@{}}
+\toprule
+\tabhead{模块} & \tabhead{文件} & \tabhead{职责} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{模块} & \tabhead{文件} & \tabhead{职责} \\
+\midrule
+\endhead
+密钥加密 & \code{utils/crypto.ts} & AES-256-GCM 加解密（格式 \code{v1:iv:tag:cipher}）、掩码与 Key 格式校验；主密钥取自 \code{MODEL\_KEY\_SECRET}，未配置时回退 \code{JWT\_SECRET}。 \\
+个人 Key 解析 & \code{utils/model-key.ts} & \code{resolveUserModelKey(userId)} 延迟加载用户并解密个人 Key，失败返回 \code{undefined} 以回退平台 Key。 \\
+模型客户端 & \code{utils/codex.ts} & 导出 \code{MODEL\_NAME}（来自 \code{DEEPSEEK\_MODEL}，默认 \code{deepseek-flash}）、平台客户端与 \code{createModelClient(apiKey, timeoutMs)}。 \\
+统计与导出 & \code{utils/analytics.ts} & 日期键、趋势序列、类型分桶与回复正文提取 \code{extractReplyText}。 \\
+运行指标 & \code{utils/metrics.ts} & HTTP、生成与预警计数，输出 Prometheus 文本格式。 \\
+班级与知识点模型 & \code{models/class.ts}, \code{models/topic-digest.ts} & \code{classes} 与 \code{topicdigests} 集合 Schema。 \\
+高频知识点持久化 & \code{services/frequent-topics.ts} & 10 分钟落库缓存、并发生成合并、置顶保留与编辑动作（更新/置顶/删除/合并/添加）。 \\
+共享限流 & \code{utils/rate-limit.ts} & 进程内限流与基于 MongoDB \code{rate\_limits} 集合的共享限流，由 \code{RATE\_LIMIT\_SHARED} 切换。 \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{新增数据字段与集合}
+
+\begin{itemize}
+  \item \code{users} 新增 \code{modelApiKey}（密文）与 \code{modelApiKeyUpdatedAt}；接口返回的用户数据只给出 \code{hasModelKey} 与 \code{modelApiKeyPreview}，序列化时删除密文。
+  \item \code{responses} 新增 \code{bookmarked} 与 \code{bookmarkedAt}；\code{feedback} 新增可选 \code{note} 作为教师批注。
+  \item \code{classes}：\code{name} 唯一，记录 \code{createdBy} 与时间戳。管理员可新建/改名/删除；改名级联学生 \code{className} 与教师 \code{classes}；仍被引用的班级拒绝删除。
+  \item \code{topicdigests}：\code{key} 唯一（\code{from|to|lang|scopeKey}），保存 \code{topics[\{id, name, summary, count, pinned\}]}、统计数、\code{generatedAt}、\code{editedAt} 与 \code{editedBy}。
+  \item \code{rate\_limits}：\code{\_id} 为限流键，文档含 \code{count} 与 \code{resetAt}，并建立 \code{resetAt} 的 TTL 索引自动清理。
+\end{itemize}
+
+\subsubsection{新增接口}
+
+\begin{longtable}{@{}p{1.4cm}p{6.6cm}p{7.6cm}@{}}
+\toprule
+\tabhead{方法} & \tabhead{路径} & \tabhead{用途} \\
+\midrule
+\endfirsthead
+\toprule
+\tabhead{方法} & \tabhead{路径} & \tabhead{用途} \\
+\midrule
+\endhead
+GET & \code{/api/auth/classes} & 公开的班级名称列表，供注册页下拉选择。 \\
+GET/\allowbreak POST/\allowbreak DELETE & \code{/api/admin/model-key} & 查看个人 Key 状态、保存或清除个人 Key（仅回显掩码）。 \\
+POST & \code{/api/admin/model-key/test} & 用请求中的 Key 或已保存的个人 Key 发起一次最小模型调用测试连通性。 \\
+POST & \code{/api/admin/classes}, \code{/classes/rename}, \code{/classes/delete} & 班级实体管理（仅管理员）；冲突返回 409，仍被引用返回 400 \code{ClassInUse}。 \\
+POST & \code{/api/admin/frequent-topics/edit} & 高频知识点编辑（更新/置顶/删除/合并/添加）；没有 digest 时返回 409 \code{NoDigest}。 \\
+POST & \code{/api/admin/feedback-note} & 为高分/低分回答保存教师批注，校验班级范围。 \\
+GET & \code{/api/admin/trends} & 按天回答数与活跃学生趋势，附上一等长周期 \code{previous}。 \\
+GET & \code{/api/admin/students} & 范围内学生统计列表（回答数、最近活跃、评分与待处理预警数）。 \\
+GET & \code{/api/admin/students/:id/summary} & 单个学生详情：统计、类型分布与最近 20 条提问；越权 403。 \\
+GET & \code{/api/admin/report} & 教学周报数据（摘要、类型、趋势、Top 学生、高分低分、预警与知识点）。 \\
+GET & \code{/api/responses/stats} & 学生个人学习档案：累计、类型、评分、活跃天数与最近 7 天趋势。 \\
+GET & \code{/api/responses/bookmarks} & 学生的收藏列表（最多 50 条，含回复摘要）。 \\
+POST & \code{/api/responses/:id/bookmark} & 收藏或取消收藏自己的回答。 \\
+GET & \code{/metrics} & Prometheus 文本格式运行指标；配置 \code{METRICS\_TOKEN} 时需 Bearer 令牌。 \\
+\bottomrule
+\end{longtable}
+
+\subsubsection{安全与可观测性补充}
+
+\begin{itemize}
+  \item 个人 API Key 使用独立主密钥经 scrypt 派生密钥后以 AES-256-GCM 加密存储，数据库泄露时无法直接还原；解密失败自动回退平台 Key。
+  \item 模型型号由 \code{DEEPSEEK\_MODEL} 统一配置，提示词与入口处理器不再硬编码型号。
+  \item 访问日志之外，\code{/metrics} 暴露请求计数与时延累计、5xx 数、生成次数与失败数、处理时长累计、预警数与进程内存/运行时间；\code{METRICS\_TOKEN} 可保护该端点。
+  \item 开启 \code{RATE\_LIMIT\_SHARED=1} 后，登录失败计数与 HTTP 限流走 MongoDB 原子更新，多实例共享额度；数据库未连接时自动回退进程内限流。
+  \item 备份脚本 \code{scripts/backup.sh} 支持 \code{mongodump} 归档与按天数保留；\code{packages/\allowbreak server/\allowbreak scripts/\allowbreak archive-old-responses.ts} 可用于归档历史回答（示例）。
+\end{itemize}

@@ -16,6 +16,18 @@ jobs:
           node-version: 22
       - run: node scripts/check-secrets.mjs
 
+  lint:
+    name: Lint (ESLint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+
   server:
     name: Server (tsc + unit tests)
     runs-on: ubuntu-latest
@@ -42,3 +54,66 @@ jobs:
       - run: npx tsc --noEmit -p packages/client/tsconfig.json
       - run: npm test --workspace client
       - run: npm run build --workspace client
+
+  e2e:
+    name: E2E (Playwright)
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:6
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\").ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Build client
+        run: |
+          printf "VITE_DEV_API_URL=http://localhost:30001\nVITE_PROD_API_URL=http://localhost:30001\n" > packages/client/.env
+          npm run build --workspace client
+      - name: Start server and run E2E
+        run: |
+          cat > packages/server/.env <<'ENV'
+          MONGODB_URI=mongodb://127.0.0.1:27017/CodePilotE2E
+          SESSION_EXPIRY=86400
+          REFRESH_TOKEN_EXPIRY=604800
+          REFRESH_TOKEN_SECRET=e2e-refresh-secret-0123456789
+          JWT_SECRET=e2e-jwt-secret-0123456789abcdef
+          COOKIE_SECRET=e2e-cookie-secret-0123456789
+          PORT_PREFIX=3000
+          NODE_APP_INSTANCE=1
+          WHITELISTED_DOMAINS=http://localhost:3001
+          OPENAI_API_KEY=e2e-dummy-placeholder-not-a-real-key
+          OPENAI_ORG_ID=
+          BASE_URL=https://api.deepseek.com
+          NODE_ENV=development
+          ENV
+          (cd packages/server && npx ts-node -T server.ts > server.log 2>&1 &)
+          (cd packages/client && npx vite preview --port 3001 --strictPort > client.log 2>&1 &)
+          for i in $(seq 1 40); do
+            if curl -sf http://localhost:30001/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://localhost:30001/healthz >/dev/null
+          for i in $(seq 1 20); do
+            if curl -sf http://localhost:3001/login >/dev/null; then break; fi
+            sleep 1
+          done
+          set +e
+          E2E_BASE_URL=http://localhost:3001 npx playwright test
+          status=$?
+          set -e
+          if [ $status -ne 0 ]; then
+            echo "===== server log ====="; cat packages/server/server.log
+            echo "===== client log ====="; cat packages/client/client.log
+          fi
+          exit $status

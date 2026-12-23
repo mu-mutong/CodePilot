@@ -1,3 +1,4 @@
+import { MODEL_NAME } from "../utils/codex";
 // import { ChatCompletionRequestMessage } from "openai";
 export interface ChatCompletionRequestMessage {
     role: "system" | "user" | "assistant";
@@ -129,7 +130,7 @@ ${code}`,
     return {
         messages,
         stop: ["[end-pseudo-code]"],
-        model: "deepseek-flash",
+        model: MODEL_NAME,
         temperature: 0.25,
         max_tokens: 1024,
         parser: (resTxt: string) => pseudocodeParser(resTxt),

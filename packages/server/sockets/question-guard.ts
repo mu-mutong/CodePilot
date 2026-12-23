@@ -1,6 +1,7 @@
 import { AlertModel } from "../models/alert";
 import { IUser } from "../models/user";
-import { openai } from "../utils/codex";
+import { MODEL_NAME, openai } from "../utils/codex";
+import { observeAlert } from "../utils/metrics";
 import type { Lang } from "../codex-prompts/shared/language";
 
 /* ============================================================================
@@ -312,7 +313,7 @@ const classifyByModel = async (question: string): Promise<ScreenResult | null> =
             { role: "system", content: CLASSIFY_RULES },
             { role: "user", content: `[student-question]: ${question}` },
         ],
-        model: "deepseek-flash",
+        model: MODEL_NAME,
         temperature: 0,
         max_tokens: 90,
     });
@@ -429,6 +430,7 @@ export const recordSensitiveQuestion = async (
             mainId: input.mainId || "",
             handled: false,
         });
+        observeAlert();
 
         console.warn(
             `[student-alert] ${result.level} · ${result.category} · ${question.slice(
