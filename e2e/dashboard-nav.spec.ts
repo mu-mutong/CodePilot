@@ -99,6 +99,10 @@ test.describe("dashboard navigation and weekly report", () => {
             page.locator(".dash-view h2").filter({ hasText: /回答类型分布|Answer types/ }).first()
         ).toBeVisible();
         await expect(page.locator(".dash-view .dash-teachers")).toHaveCount(0);
+        /* 总览保持旧版紧凑卡片：不显示逐条批注、回复展开与预警筛选 */
+        await expect(page.locator(".dash-view .dash-hl-answer")).toHaveCount(0);
+        await expect(page.locator(".dash-view .dash-hl-item .dash-model-key-row")).toHaveCount(0);
+        await expect(page.locator(".dash-view .dash-alerts .dash-topics-controls")).toHaveCount(0);
     });
 
     test("admin sees admin-only panels in the left nav", async ({ page }) => {

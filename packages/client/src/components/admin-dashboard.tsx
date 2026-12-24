@@ -1104,7 +1104,7 @@ export const AdminDashboard = () => {
                                 <p className="dash-hl-q">
                                     {item.question || "—"}
                                 </p>
-                                {group ? (
+                                {activeView !== "overview" && group ? (
                                     <details className="dash-hl-answer">
                                         <summary>
                                             {text.replyLabel}
@@ -1128,6 +1128,7 @@ export const AdminDashboard = () => {
                                         “{item.reason}”
                                     </p>
                                 )}
+                                {activeView !== "overview" && (
                                 <div className="dash-model-key-row">
                                     <input
                                         type="text"
@@ -1151,6 +1152,7 @@ export const AdminDashboard = () => {
                                         {text.topicSave}
                                     </button>
                                 </div>
+                                )}
                             </div>
                         );
                     })}
@@ -1877,56 +1879,60 @@ export const AdminDashboard = () => {
                                     <h2>{text.alertsTitle}</h2>
                                     <span>{text.alertsHint}</span>
                                 </div>
-                                <div className="dash-topics-controls">
-                                    <label className="dash-date-field">
-                                        <span>{text.alertFilterLabel}</span>
-                                        <select
-                                            aria-label={text.alertFilterLabel}
-                                            value={alertLevel}
-                                            onChange={(e) =>
-                                                reloadAlerts(
-                                                    e.target.value as
-                                                        | ""
-                                                        | "high"
-                                                        | "medium"
-                                                )
-                                            }
-                                        >
-                                            <option value="">
-                                                {text.alertLevelAll} ({alertCounts.pending})
-                                            </option>
-                                            <option value="high">
-                                                {text.alertLevelHigh} ({alertCounts.high})
-                                            </option>
-                                            <option value="medium">
-                                                {text.alertLevelMedium} ({alertCounts.medium})
-                                            </option>
-                                        </select>
-                                    </label>
-                                    <button
-                                        type="button"
-                                        className="btn-chip"
-                                        onClick={exportAlerts}
-                                        disabled={alerts.length === 0}
-                                    >
-                                        {text.exportAlerts}
-                                    </button>
-                                </div>
-                                {alertCounts.byCategory.length > 0 && (
-                                    <div className="dash-raw-types">
-                                        <span className="dash-topic-summary">
-                                            {text.alertByCategory}:
-                                        </span>
-                                        {alertCounts.byCategory.map((row) => (
-                                            <span
-                                                className="dash-tag"
-                                                key={row.category || "other"}
+                                {activeView !== "overview" && (
+                                    <>
+                                        <div className="dash-topics-controls">
+                                            <label className="dash-date-field">
+                                                <span>{text.alertFilterLabel}</span>
+                                                <select
+                                                    aria-label={text.alertFilterLabel}
+                                                    value={alertLevel}
+                                                    onChange={(e) =>
+                                                        reloadAlerts(
+                                                            e.target.value as
+                                                                | ""
+                                                                | "high"
+                                                                | "medium"
+                                                        )
+                                                    }
+                                                >
+                                                    <option value="">
+                                                        {text.alertLevelAll} ({alertCounts.pending})
+                                                    </option>
+                                                    <option value="high">
+                                                        {text.alertLevelHigh} ({alertCounts.high})
+                                                    </option>
+                                                    <option value="medium">
+                                                        {text.alertLevelMedium} ({alertCounts.medium})
+                                                    </option>
+                                                </select>
+                                            </label>
+                                            <button
+                                                type="button"
+                                                className="btn-chip"
+                                                onClick={exportAlerts}
+                                                disabled={alerts.length === 0}
                                             >
-                                                {row.category || "other"}
-                                                <b>{row.count}</b>
-                                            </span>
-                                        ))}
-                                    </div>
+                                                {text.exportAlerts}
+                                            </button>
+                                        </div>
+                                        {alertCounts.byCategory.length > 0 && (
+                                            <div className="dash-raw-types">
+                                                <span className="dash-topic-summary">
+                                                    {text.alertByCategory}:
+                                                </span>
+                                                {alertCounts.byCategory.map((row) => (
+                                                    <span
+                                                        className="dash-tag"
+                                                        key={row.category || "other"}
+                                                    >
+                                                        {row.category || "other"}
+                                                        <b>{row.count}</b>
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </>
                                 )}
                                 {pendingAlerts.length === 0 ? (
                                     <div className="dash-empty">{text.noAlerts}</div>
