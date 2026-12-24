@@ -152,9 +152,6 @@ const TEXT = {
         topicEditDone: "知识点已更新",
         topicSelectHint: "勾选两个以上可合并",
         navFoot: "左侧按功能分类，右侧只展示当前面板",
-        overviewAlertsHint: "最新待处理的敏感提问预警，可前往预警面板查看全部",
-        overviewAlertsEmpty: "目前没有待处理的预警",
-        viewAll: "查看全部",
     },
     en: {
         title: "Teaching dashboard",
@@ -257,9 +254,6 @@ const TEXT = {
         topicEditDone: "Topic updated",
         topicSelectHint: "Select two or more to merge",
         navFoot: "Pick a section on the left; only the selected panel is shown",
-        overviewAlertsHint: "Latest pending sensitive alerts; open Alerts to see all",
-        overviewAlertsEmpty: "No pending alerts right now",
-        viewAll: "View all",
     },
 } as const;
 
@@ -1287,841 +1281,801 @@ export const AdminDashboard = () => {
                         </aside>
 
                         <div className="dash-main">
-                            {activeView === "overview" && (
-                                <div className="dash-view is-two">
-                            <div className="dash-kpis dash-span">
-                                <div className="dash-kpi">
-                                    <span className="dash-kpi-label">{text.totalResponses}</span>
-                                    <strong>{summary.totalCount}</strong>
-                                </div>
-                                <div className="dash-kpi">
-                                    <span className="dash-kpi-label">{text.activeStudents}</span>
-                                    <strong>{activeStudents.length}</strong>
-                                </div>
-                                <div className="dash-kpi">
-                                    <span className="dash-kpi-label">{text.ratedResponses}</span>
-                                    <strong>{summary.ratedCount}</strong>
-                                </div>
-                                <div className="dash-kpi">
-                                    <span className="dash-kpi-label">{text.pendingAlerts}</span>
-                                    <strong>{alertCounts.pending}</strong>
-                                    <span className="dash-kpi-sub">
-                                        {text.highAlerts}: {alertCounts.high}
-                                    </span>
-                                </div>
-                            </div>
-                                <TrendsPanel
-                                    token={context?.token}
-                                    lang={lang}
-                                    classes={classes}
-                                />
-                                    <section className="dash-card dash-overview-alerts">
-                                        <div className="dash-card-head">
-                                            <h2>{text.alertsTitle}</h2>
-                                            <span>{text.overviewAlertsHint}</span>
-                                        </div>
-                                        {pendingAlerts.length === 0 ? (
-                                            <div className="dash-empty">
-                                                {text.overviewAlertsEmpty}
+                            <div
+                                className={
+                                    "dash-view" +
+                                    (activeView === "overview" ? " is-two" : "")
+                                }
+                            >
+                                {activeView === "overview" && (
+                                    <>
+                                        <div className="dash-kpis dash-span">
+                                            <div className="dash-kpi">
+                                                <span className="dash-kpi-label">{text.totalResponses}</span>
+                                                <strong>{summary.totalCount}</strong>
                                             </div>
-                                        ) : (
-                                            <>
-                                                <div className="dash-alert-list">
-                                                    {pendingAlerts
-                                                        .slice(0, 3)
-                                                        .map(renderAlertItem)}
-                                                </div>
-                                                <div className="dash-overview-more">
-                                                    <button
-                                                        type="button"
-                                                        className="btn-chip"
-                                                        onClick={() => goTo("alerts")}
-                                                    >
-                                                        {text.viewAll} (
-                                                        {alertCounts.pending})
-                                                    </button>
-                                                </div>
-                                            </>
-                                        )}
-                                    </section>
-                                </div>
-                            )}
+                                            <div className="dash-kpi">
+                                                <span className="dash-kpi-label">{text.activeStudents}</span>
+                                                <strong>{activeStudents.length}</strong>
+                                            </div>
+                                            <div className="dash-kpi">
+                                                <span className="dash-kpi-label">{text.ratedResponses}</span>
+                                                <strong>{summary.ratedCount}</strong>
+                                            </div>
+                                            <div className="dash-kpi">
+                                                <span className="dash-kpi-label">{text.pendingAlerts}</span>
+                                                <strong>{alertCounts.pending}</strong>
+                                                <span className="dash-kpi-sub">
+                                                    {text.highAlerts}: {alertCounts.high}
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <div className="dash-span">
+                                            <TrendsPanel
+                                                token={context?.token}
+                                                lang={lang}
+                                                classes={classes}
+                                            />
+                                        </div>
+                                    </>
+                                )}
 
                             {activeView === "students" && (
-                                <div className="dash-view">
-                                <StudentsPanel
-                                    token={context?.token}
-                                    lang={lang}
-                                    classes={classes}
-                                />
-                                </div>
+                            <StudentsPanel
+                                token={context?.token}
+                                lang={lang}
+                                classes={classes}
+                            />
                             )}
 
-                            {activeView === "active" && (
-                                <div className="dash-view">
-                                <section className="dash-card">
-                                    <div className="dash-card-head">
-                                        <h2>{text.activeTitle}</h2>
-                                        <span>{text.activeHint}</span>
+                            {(activeView === "active" || activeView === "overview") && (
+                            <section className="dash-card">
+                                <div className="dash-card-head">
+                                    <h2>{text.activeTitle}</h2>
+                                    <span>{text.activeHint}</span>
+                                </div>
+                                {activeStudents.length === 0 ? (
+                                    <div className="dash-empty">{text.empty}</div>
+                                ) : (
+                                    <div className="dash-list">
+                                        {activeStudents.slice(0, 10).map((student) => {
+                                            const count = Number(student.count) || 0;
+                                            const name = `${student.firstName || ""} ${student.lastName || ""}`.trim();
+                                            return (
+                                                <div
+                                                    className="dash-bar-row"
+                                                    key={student.username}
+                                                >
+                                                    <span className="dash-bar-name">
+                                                        {student.username}
+                                                        {name ? ` · ${name}` : ""}
+                                                        {student.className
+                                                            ? ` · ${student.className}`
+                                                            : ""}
+                                                    </span>
+                                                    <span className="dash-bar-track">
+                                                        <span
+                                                            className="dash-bar-fill"
+                                                            style={{
+                                                                width: `${Math.max(
+                                                                    4,
+                                                                    (count / maxStudentCount) * 100
+                                                                )}%`,
+                                                            }}
+                                                        />
+                                                    </span>
+                                                    <span className="dash-bar-value">
+                                                        {count} {text.responses}
+                                                    </span>
+                                                </div>
+                                            );
+                                        })}
                                     </div>
-                                    {activeStudents.length === 0 ? (
-                                        <div className="dash-empty">{text.empty}</div>
-                                    ) : (
-                                        <div className="dash-list">
-                                            {activeStudents.slice(0, 10).map((student) => {
-                                                const count = Number(student.count) || 0;
-                                                const name = `${student.firstName || ""} ${student.lastName || ""}`.trim();
+                                )}
+                            </section>
+                            )}
+
+                            {(activeView === "types" || activeView === "overview") && (
+                            <section className="dash-card">
+                                <div className="dash-card-head">
+                                    <h2>{text.typesTitle}</h2>
+                                    <span>{text.typesHint}</span>
+                                </div>
+                                <div className="dash-buckets">
+                                    {bucketKeys.map((key) => {
+                                        const count = typeSummary.buckets[key];
+                                        return (
+                                            <div className="dash-bucket" key={key}>
+                                                <span className={`dash-badge is-${key}`}>
+                                                    {text.buckets[key]}
+                                                </span>
+                                                <strong>{count}</strong>
+                                                <span className="dash-bar-track">
+                                                    <span
+                                                        className={`dash-bar-fill is-${key}`}
+                                                        style={{
+                                                            width: `${(count / maxTypeCount) * 100}%`,
+                                                        }}
+                                                    />
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                                {typeSummary.rows.length > 0 && (
+                                    <div className="dash-raw-types">
+                                        {typeSummary.rows.map((row) => (
+                                            <span className="dash-tag" key={row.type}>
+                                                {row.type}
+                                                <b>{row.count}</b>
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                            </section>
+                            )}
+
+                            {(activeView === "highlights" || activeView === "overview") && (
+                            <section className="dash-card dash-highlights">
+                                <div className="dash-card-head">
+                                    <h2>{text.highlightsTitle}</h2>
+                                    <span>{text.highlightsHint}</span>
+                                </div>
+                                <div className="dash-topics-controls">
+                                    <div
+                                        className="dash-topics-presets"
+                                        role="group"
+                                        aria-label={text.topicsPresetsLabel}
+                                    >
+                                        <button
+                                            type="button"
+                                            className={
+                                                "btn-chip dash-preset" +
+                                                (highlightPreset === "week"
+                                                    ? " is-active"
+                                                    : "")
+                                            }
+                                            aria-pressed={highlightPreset === "week"}
+                                            onClick={() => applyHighlightPreset("week")}
+                                        >
+                                            {text.presetWeek}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={
+                                                "btn-chip dash-preset" +
+                                                (highlightPreset === "month"
+                                                    ? " is-active"
+                                                    : "")
+                                            }
+                                            aria-pressed={highlightPreset === "month"}
+                                            onClick={() => applyHighlightPreset("month")}
+                                        >
+                                            {text.presetMonth}
+                                        </button>
+                                    </div>
+                                    <label className="dash-date-field">
+                                        <span>{text.fromLabel}</span>
+                                        <input
+                                            type="date"
+                                            aria-label={text.fromLabel}
+                                            value={highlightRange.from}
+                                            max={highlightRange.to || undefined}
+                                            onChange={(e) => {
+                                                setHighlightPreset("custom");
+                                                const value = e.target.value;
+                                                setHighlightRange((prev) => ({
+                                                    ...prev,
+                                                    from: value,
+                                                }));
+                                            }}
+                                        />
+                                    </label>
+                                    <label className="dash-date-field">
+                                        <span>{text.toLabel}</span>
+                                        <input
+                                            type="date"
+                                            aria-label={text.toLabel}
+                                            value={highlightRange.to}
+                                            min={highlightRange.from || undefined}
+                                            onChange={(e) => {
+                                                setHighlightPreset("custom");
+                                                const value = e.target.value;
+                                                setHighlightRange((prev) => ({
+                                                    ...prev,
+                                                    to: value,
+                                                }));
+                                            }}
+                                        />
+                                    </label>
+                                    {renderClassSelect(
+                                        highlightClass,
+                                        changeHighlightClass,
+                                        text.classLabel
+                                    )}
+                                    <button
+                                        type="button"
+                                        className="btn-chip dash-topics-apply"
+                                        onClick={submitHighlightRange}
+                                        disabled={highlightsLoading}
+                                    >
+                                        {text.queryTopics}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn-chip"
+                                        onClick={exportHighlights}
+                                        disabled={
+                                            exportingHighlights || highlightsLoading
+                                        }
+                                    >
+                                        {exportingHighlights
+                                            ? text.highlightsExporting
+                                            : text.highlightsExport}
+                                    </button>
+                                </div>
+                                {highlightsLoading ? (
+                                    <div className="dash-empty">
+                                        {text.highlightsLoading}
+                                    </div>
+                                ) : highlightsError ? (
+                                    <div
+                                        className="dash-empty dash-topics-error"
+                                        role="alert"
+                                    >
+                                        <span>{highlightsError}</span>
+                                        <button
+                                            type="button"
+                                            className="btn-chip"
+                                            onClick={retryHighlights}
+                                        >
+                                            {text.topicsRetry}
+                                        </button>
+                                    </div>
+                                ) : highlights.high.length === 0 &&
+                                  highlights.low.length === 0 ? (
+                                    <div className="dash-empty">
+                                        {text.highlightsEmpty}
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="dash-hl-columns">
+                                            {renderHighlightGroup(
+                                                "high",
+                                                highlights.high
+                                            )}
+                                            {renderHighlightGroup(
+                                                "low",
+                                                highlights.low
+                                            )}
+                                        </div>
+                                        <div className="dash-topics-meta">
+                                            {highlightMetaText}
+                                        </div>
+                                    </>
+                                )}
+                            </section>
+                            )}
+
+                            {(activeView === "topics" || activeView === "overview") && (
+                            <section className="dash-card dash-topics">
+                                <div className="dash-card-head">
+                                    <h2>{text.topicsTitle}</h2>
+                                    <span>{text.topicsHint}</span>
+                                </div>
+                                <div className="dash-topics-controls">
+                                    <div
+                                        className="dash-topics-presets"
+                                        role="group"
+                                        aria-label={text.topicsPresetsLabel}
+                                    >
+                                        <button
+                                            type="button"
+                                            className={
+                                                "btn-chip dash-preset" +
+                                                (activePreset === "week"
+                                                    ? " is-active"
+                                                    : "")
+                                            }
+                                            aria-pressed={activePreset === "week"}
+                                            onClick={() => applyTopicPreset("week")}
+                                        >
+                                            {text.presetWeek}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={
+                                                "btn-chip dash-preset" +
+                                                (activePreset === "month"
+                                                    ? " is-active"
+                                                    : "")
+                                            }
+                                            aria-pressed={activePreset === "month"}
+                                            onClick={() => applyTopicPreset("month")}
+                                        >
+                                            {text.presetMonth}
+                                        </button>
+                                    </div>
+                                    <label className="dash-date-field">
+                                        <span>{text.fromLabel}</span>
+                                        <input
+                                            type="date"
+                                            aria-label={text.fromLabel}
+                                            value={topicRange.from}
+                                            max={topicRange.to || undefined}
+                                            onChange={(e) => {
+                                                setActivePreset("custom");
+                                                const value = e.target.value;
+                                                setTopicRange((prev) => ({
+                                                    ...prev,
+                                                    from: value,
+                                                }));
+                                            }}
+                                        />
+                                    </label>
+                                    <label className="dash-date-field">
+                                        <span>{text.toLabel}</span>
+                                        <input
+                                            type="date"
+                                            aria-label={text.toLabel}
+                                            value={topicRange.to}
+                                            min={topicRange.from || undefined}
+                                            onChange={(e) => {
+                                                setActivePreset("custom");
+                                                const value = e.target.value;
+                                                setTopicRange((prev) => ({
+                                                    ...prev,
+                                                    to: value,
+                                                }));
+                                            }}
+                                        />
+                                    </label>
+                                    {renderClassSelect(
+                                        topicClass,
+                                        changeTopicClass,
+                                        text.classLabel
+                                    )}
+                                    <button
+                                        type="button"
+                                        className="btn-chip dash-topics-apply"
+                                        onClick={submitTopicRange}
+                                        disabled={topicsLoading}
+                                    >
+                                        {text.queryTopics}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn-chip"
+                                        onClick={refreshTopics}
+                                        disabled={topicsLoading}
+                                    >
+                                        {text.refreshTopics}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn-chip"
+                                        onClick={mergeSelectedTopics}
+                                        disabled={
+                                            topicSaving || selectedTopics.length < 2
+                                        }
+                                        title={text.topicSelectHint}
+                                    >
+                                        {text.topicMerge} ({selectedTopics.length})
+                                    </button>
+                                </div>
+                                <div className="dash-topic-add">
+                                    <input
+                                        type="text"
+                                        className="dash-teacher-input"
+                                        aria-label={text.topicAdd}
+                                        placeholder={text.topicAddPh}
+                                        value={addingTopic}
+                                        onChange={(e) =>
+                                            setAddingTopic(e.target.value)
+                                        }
+                                    />
+                                    <button
+                                        type="button"
+                                        className="btn-chip"
+                                        disabled={topicSaving || !addingTopic.trim()}
+                                        onClick={addTopic}
+                                    >
+                                        {text.topicAdd}
+                                    </button>
+                                    <span className="dash-topic-summary">
+                                        {text.topicsEditHint}
+                                    </span>
+                                </div>
+                                {topicsLoading ? (
+                                    <div className="dash-empty">
+                                        {text.topicsLoading}
+                                    </div>
+                                ) : topicsError ? (
+                                    <div
+                                        className="dash-empty dash-topics-error"
+                                        role="alert"
+                                    >
+                                        <span>{topicsError}</span>
+                                        <button
+                                            type="button"
+                                            className="btn-chip"
+                                            onClick={retryTopics}
+                                        >
+                                            {text.topicsRetry}
+                                        </button>
+                                    </div>
+                                ) : topics.length === 0 ? (
+                                    <div className="dash-empty">
+                                        {text.topicsEmpty}
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="dash-topic-list">
+                                            {topics.map((topic, index) => {
+                                                const id = String(topic.id || `topic-${index}`);
+                                                const isEditing = editingTopic === id;
                                                 return (
                                                     <div
-                                                        className="dash-bar-row"
-                                                        key={student.username}
+                                                        className="dash-topic"
+                                                        key={id}
                                                     >
-                                                        <span className="dash-bar-name">
-                                                            {student.username}
-                                                            {name ? ` · ${name}` : ""}
-                                                            {student.className
-                                                                ? ` · ${student.className}`
-                                                                : ""}
-                                                        </span>
+                                                        <div className="dash-topic-top">
+                                                            {topic.id && (
+                                                                <input
+                                                                    type="checkbox"
+                                                                    aria-label={`${text.topicMerge}: ${topic.name}`}
+                                                                    checked={selectedTopics.includes(id)}
+                                                                    onChange={() =>
+                                                                        toggleTopicSelection(id)
+                                                                    }
+                                                                />
+                                                            )}
+                                                            <span className="dash-topic-rank">
+                                                                {index + 1}
+                                                            </span>
+                                                            {isEditing ? (
+                                                                <>
+                                                                    <input
+                                                                        type="text"
+                                                                        className="dash-teacher-input"
+                                                                        aria-label={text.topicNamePh}
+                                                                        placeholder={text.topicNamePh}
+                                                                        value={topicDraft.name}
+                                                                        onChange={(e) =>
+                                                                            setTopicDraft((prev) => ({
+                                                                                ...prev,
+                                                                                name: e.target.value,
+                                                                            }))
+                                                                        }
+                                                                    />
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn-chip"
+                                                                        disabled={topicSaving}
+                                                                        onClick={() => saveTopicEdit(id)}
+                                                                    >
+                                                                        {text.topicSave}
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn-chip"
+                                                                        onClick={() => setEditingTopic("")}
+                                                                    >
+                                                                        {text.topicCancel}
+                                                                    </button>
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    {topic.pinned && (
+                                                                        <span className="dash-badge is-high">
+                                                                            ★
+                                                                        </span>
+                                                                    )}
+                                                                    <strong className="dash-topic-name">
+                                                                        {topic.name}
+                                                                    </strong>
+                                                                    <span className="dash-topic-count">
+                                                                        {Number(topic.count) || 0}{" "}
+                                                                        {text.topicQuestions}
+                                                                    </span>
+                                                                    {topic.id && (
+                                                                        <>
+                                                                            <button
+                                                                                type="button"
+                                                                                className="btn-chip"
+                                                                                disabled={topicSaving}
+                                                                                onClick={() =>
+                                                                                    editTopic({
+                                                                                        action: "pin",
+                                                                                        id,
+                                                                                        pinned: !topic.pinned,
+                                                                                    })
+                                                                                }
+                                                                            >
+                                                                                {topic.pinned
+                                                                                    ? text.topicUnpin
+                                                                                    : text.topicPin}
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                className="btn-chip"
+                                                                                disabled={topicSaving}
+                                                                                onClick={() => {
+                                                                                    setEditingTopic(id);
+                                                                                    setTopicDraft({
+                                                                                        name: topic.name,
+                                                                                        summary: topic.summary || "",
+                                                                                    });
+                                                                                }}
+                                                                            >
+                                                                                {text.topicRename}
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                className="btn-chip"
+                                                                                disabled={topicSaving}
+                                                                                onClick={() =>
+                                                                                    editTopic({
+                                                                                        action: "delete",
+                                                                                        id,
+                                                                                    })
+                                                                                }
+                                                                            >
+                                                                                {text.topicDelete}
+                                                                            </button>
+                                                                        </>
+                                                                    )}
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                        {isEditing && (
+                                                            <input
+                                                                type="text"
+                                                                className="dash-teacher-input"
+                                                                aria-label={text.topicSummaryPh}
+                                                                placeholder={text.topicSummaryPh}
+                                                                value={topicDraft.summary}
+                                                                onChange={(e) =>
+                                                                    setTopicDraft((prev) => ({
+                                                                        ...prev,
+                                                                        summary: e.target.value,
+                                                                    }))
+                                                                }
+                                                            />
+                                                        )}
+                                                        {topic.summary && !isEditing && (
+                                                            <p className="dash-topic-summary">
+                                                                {topic.summary}
+                                                            </p>
+                                                        )}
                                                         <span className="dash-bar-track">
                                                             <span
-                                                                className="dash-bar-fill"
+                                                                className="dash-bar-fill is-topic"
                                                                 style={{
-                                                                    width: `${Math.max(
-                                                                        4,
-                                                                        (count / maxStudentCount) * 100
-                                                                    )}%`,
+                                                                    width: topicBarWidth(
+                                                                        Number(topic.count) || 0,
+                                                                        maxTopicCount
+                                                                    ),
                                                                 }}
                                                             />
                                                         </span>
-                                                        <span className="dash-bar-value">
-                                                            {count} {text.responses}
-                                                        </span>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                        <div className="dash-topics-meta">
+                                            {topicMetaText}
+                                        </div>
+                                    </>
+                                )}
+                            </section>
+                            )}
+
+                            {(activeView === "alerts" || activeView === "overview") && (
+                            <section className={"dash-card dash-alerts" + (activeView === "overview" ? " dash-span" : "")}>
+                                <div className="dash-card-head">
+                                    <h2>{text.alertsTitle}</h2>
+                                    <span>{text.alertsHint}</span>
+                                </div>
+                                <div className="dash-topics-controls">
+                                    <label className="dash-date-field">
+                                        <span>{text.alertFilterLabel}</span>
+                                        <select
+                                            aria-label={text.alertFilterLabel}
+                                            value={alertLevel}
+                                            onChange={(e) =>
+                                                reloadAlerts(
+                                                    e.target.value as
+                                                        | ""
+                                                        | "high"
+                                                        | "medium"
+                                                )
+                                            }
+                                        >
+                                            <option value="">
+                                                {text.alertLevelAll} ({alertCounts.pending})
+                                            </option>
+                                            <option value="high">
+                                                {text.alertLevelHigh} ({alertCounts.high})
+                                            </option>
+                                            <option value="medium">
+                                                {text.alertLevelMedium} ({alertCounts.medium})
+                                            </option>
+                                        </select>
+                                    </label>
+                                    <button
+                                        type="button"
+                                        className="btn-chip"
+                                        onClick={exportAlerts}
+                                        disabled={alerts.length === 0}
+                                    >
+                                        {text.exportAlerts}
+                                    </button>
+                                </div>
+                                {alertCounts.byCategory.length > 0 && (
+                                    <div className="dash-raw-types">
+                                        <span className="dash-topic-summary">
+                                            {text.alertByCategory}:
+                                        </span>
+                                        {alertCounts.byCategory.map((row) => (
+                                            <span
+                                                className="dash-tag"
+                                                key={row.category || "other"}
+                                            >
+                                                {row.category || "other"}
+                                                <b>{row.count}</b>
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                                {pendingAlerts.length === 0 ? (
+                                    <div className="dash-empty">{text.noAlerts}</div>
+                                ) : (
+                                    <div className="dash-alert-list">
+                                        {pendingAlerts.slice(0, 20).map(renderAlertItem)}
+                                    </div>
+                                )}
+                            </section>
+                            )}
+
+                            {activeView === "report" && (
+                            <ReportPanel
+                                token={context?.token}
+                                lang={lang}
+                                classes={classes}
+                            />
+                            )}
+
+                            {activeView === "modelkey" && (
+                            <ModelKeyPanel token={context?.token} lang={lang} />
+                            )}
+
+                            {activeView === "classes" && isAdmin && (
+                                <ClassManagerPanel
+                                    token={context?.token}
+                                    lang={lang}
+                                    classes={classes}
+                                    onChanged={(next) => {
+                                        setClasses(next);
+                                        if (topicClass && !next.includes(topicClass)) {
+                                            setTopicClass("");
+                                        }
+                                        if (
+                                            highlightClass &&
+                                            !next.includes(highlightClass)
+                                        ) {
+                                            setHighlightClass("");
+                                        }
+                                    }}
+                                />
+                            )}
+
+                            {(activeView === "teachers" || activeView === "overview") && isAdmin && (
+                                <section className={"dash-card dash-teachers" + (activeView === "overview" ? " dash-span" : "")}>
+                                    <div className="dash-card-head">
+                                        <h2>{text.teachersTitle}</h2>
+                                        <span>{text.teachersHint}</span>
+                                    </div>
+                                    <div className="dash-class-catalog">
+                                        <span>{text.classCatalog}:</span>
+                                        {classes.length === 0 ? (
+                                            <span className="dash-class-empty">
+                                                {text.classCatalogEmpty}
+                                            </span>
+                                        ) : (
+                                            classes.map((name) => (
+                                                <span className="dash-tag" key={name}>
+                                                    {name}
+                                                </span>
+                                            ))
+                                        )}
+                                    </div>
+                                    {teacherError && (
+                                        <div className="dash-error" role="alert">
+                                            {teacherError}
+                                        </div>
+                                    )}
+                                    {teacherNotice && (
+                                        <span className="dash-notice">
+                                            {teacherNotice}
+                                        </span>
+                                    )}
+                                    {teachers.length === 0 ? (
+                                        <div className="dash-empty">
+                                            {text.teachersEmpty}
+                                        </div>
+                                    ) : (
+                                        <div className="dash-teacher-list">
+                                            {teachers.map((teacher) => {
+                                                const name = `${teacher.firstName || ""} ${teacher.lastName || ""}`.trim();
+                                                return (
+                                                    <div
+                                                        className="dash-teacher-row"
+                                                        key={teacher.id}
+                                                    >
+                                                        <div className="dash-teacher-who">
+                                                            <strong>
+                                                                {teacher.username}
+                                                            </strong>
+                                                            {name && (
+                                                                <span>{name}</span>
+                                                            )}
+                                                            <span className="dash-teacher-assigned">
+                                                                {teacher.classes.length
+                                                                    ? `${text.teachersAssigned}: ${teacher.classes.join(", ")}`
+                                                                    : text.teachersNone}
+                                                            </span>
+                                                        </div>
+                                                        <input
+                                                            type="text"
+                                                            className="dash-teacher-input"
+                                                            aria-label={`${text.classLabel} · ${teacher.username}`}
+                                                            placeholder={
+                                                                text.teachersClassPh
+                                                            }
+                                                            value={
+                                                                teacherDrafts[
+                                                                    teacher.id
+                                                                ] || ""
+                                                            }
+                                                            onChange={(e) =>
+                                                                setTeacherDrafts(
+                                                                    (prev) => ({
+                                                                        ...prev,
+                                                                        [teacher.id]:
+                                                                            e.target
+                                                                                .value,
+                                                                    })
+                                                                )
+                                                            }
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            className="btn-chip"
+                                                            disabled={
+                                                                busyTeacher ===
+                                                                teacher.id
+                                                            }
+                                                            onClick={() =>
+                                                                saveTeacherClasses(
+                                                                    teacher
+                                                                )
+                                                            }
+                                                        >
+                                                            {busyTeacher ===
+                                                            teacher.id
+                                                                ? text.teachersSaving
+                                                                : text.teachersSave}
+                                                        </button>
                                                     </div>
                                                 );
                                             })}
                                         </div>
                                     )}
                                 </section>
-                                </div>
                             )}
 
-                            {activeView === "types" && (
-                                <div className="dash-view">
-                                <section className="dash-card">
-                                    <div className="dash-card-head">
-                                        <h2>{text.typesTitle}</h2>
-                                        <span>{text.typesHint}</span>
-                                    </div>
-                                    <div className="dash-buckets">
-                                        {bucketKeys.map((key) => {
-                                            const count = typeSummary.buckets[key];
-                                            return (
-                                                <div className="dash-bucket" key={key}>
-                                                    <span className={`dash-badge is-${key}`}>
-                                                        {text.buckets[key]}
-                                                    </span>
-                                                    <strong>{count}</strong>
-                                                    <span className="dash-bar-track">
-                                                        <span
-                                                            className={`dash-bar-fill is-${key}`}
-                                                            style={{
-                                                                width: `${(count / maxTypeCount) * 100}%`,
-                                                            }}
-                                                        />
-                                                    </span>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                    {typeSummary.rows.length > 0 && (
-                                        <div className="dash-raw-types">
-                                            {typeSummary.rows.map((row) => (
-                                                <span className="dash-tag" key={row.type}>
-                                                    {row.type}
-                                                    <b>{row.count}</b>
-                                                </span>
-                                            ))}
-                                        </div>
-                                    )}
-                                </section>
-                                </div>
-                            )}
-
-                            {activeView === "highlights" && (
-                                <div className="dash-view">
-                                <section className="dash-card dash-highlights">
-                                    <div className="dash-card-head">
-                                        <h2>{text.highlightsTitle}</h2>
-                                        <span>{text.highlightsHint}</span>
-                                    </div>
-                                    <div className="dash-topics-controls">
-                                        <div
-                                            className="dash-topics-presets"
-                                            role="group"
-                                            aria-label={text.topicsPresetsLabel}
-                                        >
-                                            <button
-                                                type="button"
-                                                className={
-                                                    "btn-chip dash-preset" +
-                                                    (highlightPreset === "week"
-                                                        ? " is-active"
-                                                        : "")
-                                                }
-                                                aria-pressed={highlightPreset === "week"}
-                                                onClick={() => applyHighlightPreset("week")}
-                                            >
-                                                {text.presetWeek}
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className={
-                                                    "btn-chip dash-preset" +
-                                                    (highlightPreset === "month"
-                                                        ? " is-active"
-                                                        : "")
-                                                }
-                                                aria-pressed={highlightPreset === "month"}
-                                                onClick={() => applyHighlightPreset("month")}
-                                            >
-                                                {text.presetMonth}
-                                            </button>
-                                        </div>
-                                        <label className="dash-date-field">
-                                            <span>{text.fromLabel}</span>
-                                            <input
-                                                type="date"
-                                                aria-label={text.fromLabel}
-                                                value={highlightRange.from}
-                                                max={highlightRange.to || undefined}
-                                                onChange={(e) => {
-                                                    setHighlightPreset("custom");
-                                                    const value = e.target.value;
-                                                    setHighlightRange((prev) => ({
-                                                        ...prev,
-                                                        from: value,
-                                                    }));
-                                                }}
-                                            />
-                                        </label>
-                                        <label className="dash-date-field">
-                                            <span>{text.toLabel}</span>
-                                            <input
-                                                type="date"
-                                                aria-label={text.toLabel}
-                                                value={highlightRange.to}
-                                                min={highlightRange.from || undefined}
-                                                onChange={(e) => {
-                                                    setHighlightPreset("custom");
-                                                    const value = e.target.value;
-                                                    setHighlightRange((prev) => ({
-                                                        ...prev,
-                                                        to: value,
-                                                    }));
-                                                }}
-                                            />
-                                        </label>
-                                        {renderClassSelect(
-                                            highlightClass,
-                                            changeHighlightClass,
-                                            text.classLabel
-                                        )}
-                                        <button
-                                            type="button"
-                                            className="btn-chip dash-topics-apply"
-                                            onClick={submitHighlightRange}
-                                            disabled={highlightsLoading}
-                                        >
-                                            {text.queryTopics}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="btn-chip"
-                                            onClick={exportHighlights}
-                                            disabled={
-                                                exportingHighlights || highlightsLoading
-                                            }
-                                        >
-                                            {exportingHighlights
-                                                ? text.highlightsExporting
-                                                : text.highlightsExport}
-                                        </button>
-                                    </div>
-                                    {highlightsLoading ? (
-                                        <div className="dash-empty">
-                                            {text.highlightsLoading}
-                                        </div>
-                                    ) : highlightsError ? (
-                                        <div
-                                            className="dash-empty dash-topics-error"
-                                            role="alert"
-                                        >
-                                            <span>{highlightsError}</span>
-                                            <button
-                                                type="button"
-                                                className="btn-chip"
-                                                onClick={retryHighlights}
-                                            >
-                                                {text.topicsRetry}
-                                            </button>
-                                        </div>
-                                    ) : highlights.high.length === 0 &&
-                                      highlights.low.length === 0 ? (
-                                        <div className="dash-empty">
-                                            {text.highlightsEmpty}
-                                        </div>
-                                    ) : (
-                                        <>
-                                            <div className="dash-hl-columns">
-                                                {renderHighlightGroup(
-                                                    "high",
-                                                    highlights.high
-                                                )}
-                                                {renderHighlightGroup(
-                                                    "low",
-                                                    highlights.low
-                                                )}
-                                            </div>
-                                            <div className="dash-topics-meta">
-                                                {highlightMetaText}
-                                            </div>
-                                        </>
-                                    )}
-                                </section>
-                                </div>
-                            )}
-
-                            {activeView === "topics" && (
-                                <div className="dash-view">
-                                <section className="dash-card dash-topics">
-                                    <div className="dash-card-head">
-                                        <h2>{text.topicsTitle}</h2>
-                                        <span>{text.topicsHint}</span>
-                                    </div>
-                                    <div className="dash-topics-controls">
-                                        <div
-                                            className="dash-topics-presets"
-                                            role="group"
-                                            aria-label={text.topicsPresetsLabel}
-                                        >
-                                            <button
-                                                type="button"
-                                                className={
-                                                    "btn-chip dash-preset" +
-                                                    (activePreset === "week"
-                                                        ? " is-active"
-                                                        : "")
-                                                }
-                                                aria-pressed={activePreset === "week"}
-                                                onClick={() => applyTopicPreset("week")}
-                                            >
-                                                {text.presetWeek}
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className={
-                                                    "btn-chip dash-preset" +
-                                                    (activePreset === "month"
-                                                        ? " is-active"
-                                                        : "")
-                                                }
-                                                aria-pressed={activePreset === "month"}
-                                                onClick={() => applyTopicPreset("month")}
-                                            >
-                                                {text.presetMonth}
-                                            </button>
-                                        </div>
-                                        <label className="dash-date-field">
-                                            <span>{text.fromLabel}</span>
-                                            <input
-                                                type="date"
-                                                aria-label={text.fromLabel}
-                                                value={topicRange.from}
-                                                max={topicRange.to || undefined}
-                                                onChange={(e) => {
-                                                    setActivePreset("custom");
-                                                    const value = e.target.value;
-                                                    setTopicRange((prev) => ({
-                                                        ...prev,
-                                                        from: value,
-                                                    }));
-                                                }}
-                                            />
-                                        </label>
-                                        <label className="dash-date-field">
-                                            <span>{text.toLabel}</span>
-                                            <input
-                                                type="date"
-                                                aria-label={text.toLabel}
-                                                value={topicRange.to}
-                                                min={topicRange.from || undefined}
-                                                onChange={(e) => {
-                                                    setActivePreset("custom");
-                                                    const value = e.target.value;
-                                                    setTopicRange((prev) => ({
-                                                        ...prev,
-                                                        to: value,
-                                                    }));
-                                                }}
-                                            />
-                                        </label>
-                                        {renderClassSelect(
-                                            topicClass,
-                                            changeTopicClass,
-                                            text.classLabel
-                                        )}
-                                        <button
-                                            type="button"
-                                            className="btn-chip dash-topics-apply"
-                                            onClick={submitTopicRange}
-                                            disabled={topicsLoading}
-                                        >
-                                            {text.queryTopics}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="btn-chip"
-                                            onClick={refreshTopics}
-                                            disabled={topicsLoading}
-                                        >
-                                            {text.refreshTopics}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="btn-chip"
-                                            onClick={mergeSelectedTopics}
-                                            disabled={
-                                                topicSaving || selectedTopics.length < 2
-                                            }
-                                            title={text.topicSelectHint}
-                                        >
-                                            {text.topicMerge} ({selectedTopics.length})
-                                        </button>
-                                    </div>
-                                    <div className="dash-topic-add">
-                                        <input
-                                            type="text"
-                                            className="dash-teacher-input"
-                                            aria-label={text.topicAdd}
-                                            placeholder={text.topicAddPh}
-                                            value={addingTopic}
-                                            onChange={(e) =>
-                                                setAddingTopic(e.target.value)
-                                            }
-                                        />
-                                        <button
-                                            type="button"
-                                            className="btn-chip"
-                                            disabled={topicSaving || !addingTopic.trim()}
-                                            onClick={addTopic}
-                                        >
-                                            {text.topicAdd}
-                                        </button>
-                                        <span className="dash-topic-summary">
-                                            {text.topicsEditHint}
-                                        </span>
-                                    </div>
-                                    {topicsLoading ? (
-                                        <div className="dash-empty">
-                                            {text.topicsLoading}
-                                        </div>
-                                    ) : topicsError ? (
-                                        <div
-                                            className="dash-empty dash-topics-error"
-                                            role="alert"
-                                        >
-                                            <span>{topicsError}</span>
-                                            <button
-                                                type="button"
-                                                className="btn-chip"
-                                                onClick={retryTopics}
-                                            >
-                                                {text.topicsRetry}
-                                            </button>
-                                        </div>
-                                    ) : topics.length === 0 ? (
-                                        <div className="dash-empty">
-                                            {text.topicsEmpty}
-                                        </div>
-                                    ) : (
-                                        <>
-                                            <div className="dash-topic-list">
-                                                {topics.map((topic, index) => {
-                                                    const id = String(topic.id || `topic-${index}`);
-                                                    const isEditing = editingTopic === id;
-                                                    return (
-                                                        <div
-                                                            className="dash-topic"
-                                                            key={id}
-                                                        >
-                                                            <div className="dash-topic-top">
-                                                                {topic.id && (
-                                                                    <input
-                                                                        type="checkbox"
-                                                                        aria-label={`${text.topicMerge}: ${topic.name}`}
-                                                                        checked={selectedTopics.includes(id)}
-                                                                        onChange={() =>
-                                                                            toggleTopicSelection(id)
-                                                                        }
-                                                                    />
-                                                                )}
-                                                                <span className="dash-topic-rank">
-                                                                    {index + 1}
-                                                                </span>
-                                                                {isEditing ? (
-                                                                    <>
-                                                                        <input
-                                                                            type="text"
-                                                                            className="dash-teacher-input"
-                                                                            aria-label={text.topicNamePh}
-                                                                            placeholder={text.topicNamePh}
-                                                                            value={topicDraft.name}
-                                                                            onChange={(e) =>
-                                                                                setTopicDraft((prev) => ({
-                                                                                    ...prev,
-                                                                                    name: e.target.value,
-                                                                                }))
-                                                                            }
-                                                                        />
-                                                                        <button
-                                                                            type="button"
-                                                                            className="btn-chip"
-                                                                            disabled={topicSaving}
-                                                                            onClick={() => saveTopicEdit(id)}
-                                                                        >
-                                                                            {text.topicSave}
-                                                                        </button>
-                                                                        <button
-                                                                            type="button"
-                                                                            className="btn-chip"
-                                                                            onClick={() => setEditingTopic("")}
-                                                                        >
-                                                                            {text.topicCancel}
-                                                                        </button>
-                                                                    </>
-                                                                ) : (
-                                                                    <>
-                                                                        {topic.pinned && (
-                                                                            <span className="dash-badge is-high">
-                                                                                ★
-                                                                            </span>
-                                                                        )}
-                                                                        <strong className="dash-topic-name">
-                                                                            {topic.name}
-                                                                        </strong>
-                                                                        <span className="dash-topic-count">
-                                                                            {Number(topic.count) || 0}{" "}
-                                                                            {text.topicQuestions}
-                                                                        </span>
-                                                                        {topic.id && (
-                                                                            <>
-                                                                                <button
-                                                                                    type="button"
-                                                                                    className="btn-chip"
-                                                                                    disabled={topicSaving}
-                                                                                    onClick={() =>
-                                                                                        editTopic({
-                                                                                            action: "pin",
-                                                                                            id,
-                                                                                            pinned: !topic.pinned,
-                                                                                        })
-                                                                                    }
-                                                                                >
-                                                                                    {topic.pinned
-                                                                                        ? text.topicUnpin
-                                                                                        : text.topicPin}
-                                                                                </button>
-                                                                                <button
-                                                                                    type="button"
-                                                                                    className="btn-chip"
-                                                                                    disabled={topicSaving}
-                                                                                    onClick={() => {
-                                                                                        setEditingTopic(id);
-                                                                                        setTopicDraft({
-                                                                                            name: topic.name,
-                                                                                            summary: topic.summary || "",
-                                                                                        });
-                                                                                    }}
-                                                                                >
-                                                                                    {text.topicRename}
-                                                                                </button>
-                                                                                <button
-                                                                                    type="button"
-                                                                                    className="btn-chip"
-                                                                                    disabled={topicSaving}
-                                                                                    onClick={() =>
-                                                                                        editTopic({
-                                                                                            action: "delete",
-                                                                                            id,
-                                                                                        })
-                                                                                    }
-                                                                                >
-                                                                                    {text.topicDelete}
-                                                                                </button>
-                                                                            </>
-                                                                        )}
-                                                                    </>
-                                                                )}
-                                                            </div>
-                                                            {isEditing && (
-                                                                <input
-                                                                    type="text"
-                                                                    className="dash-teacher-input"
-                                                                    aria-label={text.topicSummaryPh}
-                                                                    placeholder={text.topicSummaryPh}
-                                                                    value={topicDraft.summary}
-                                                                    onChange={(e) =>
-                                                                        setTopicDraft((prev) => ({
-                                                                            ...prev,
-                                                                            summary: e.target.value,
-                                                                        }))
-                                                                    }
-                                                                />
-                                                            )}
-                                                            {topic.summary && !isEditing && (
-                                                                <p className="dash-topic-summary">
-                                                                    {topic.summary}
-                                                                </p>
-                                                            )}
-                                                            <span className="dash-bar-track">
-                                                                <span
-                                                                    className="dash-bar-fill is-topic"
-                                                                    style={{
-                                                                        width: topicBarWidth(
-                                                                            Number(topic.count) || 0,
-                                                                            maxTopicCount
-                                                                        ),
-                                                                    }}
-                                                                />
-                                                            </span>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                            <div className="dash-topics-meta">
-                                                {topicMetaText}
-                                            </div>
-                                        </>
-                                    )}
-                                </section>
-                                </div>
-                            )}
-
-                            {activeView === "alerts" && (
-                                <div className="dash-view">
-                                <section className="dash-card dash-alerts">
-                                    <div className="dash-card-head">
-                                        <h2>{text.alertsTitle}</h2>
-                                        <span>{text.alertsHint}</span>
-                                    </div>
-                                    <div className="dash-topics-controls">
-                                        <label className="dash-date-field">
-                                            <span>{text.alertFilterLabel}</span>
-                                            <select
-                                                aria-label={text.alertFilterLabel}
-                                                value={alertLevel}
-                                                onChange={(e) =>
-                                                    reloadAlerts(
-                                                        e.target.value as
-                                                            | ""
-                                                            | "high"
-                                                            | "medium"
-                                                    )
-                                                }
-                                            >
-                                                <option value="">
-                                                    {text.alertLevelAll} ({alertCounts.pending})
-                                                </option>
-                                                <option value="high">
-                                                    {text.alertLevelHigh} ({alertCounts.high})
-                                                </option>
-                                                <option value="medium">
-                                                    {text.alertLevelMedium} ({alertCounts.medium})
-                                                </option>
-                                            </select>
-                                        </label>
-                                        <button
-                                            type="button"
-                                            className="btn-chip"
-                                            onClick={exportAlerts}
-                                            disabled={alerts.length === 0}
-                                        >
-                                            {text.exportAlerts}
-                                        </button>
-                                    </div>
-                                    {alertCounts.byCategory.length > 0 && (
-                                        <div className="dash-raw-types">
-                                            <span className="dash-topic-summary">
-                                                {text.alertByCategory}:
-                                            </span>
-                                            {alertCounts.byCategory.map((row) => (
-                                                <span
-                                                    className="dash-tag"
-                                                    key={row.category || "other"}
-                                                >
-                                                    {row.category || "other"}
-                                                    <b>{row.count}</b>
-                                                </span>
-                                            ))}
-                                        </div>
-                                    )}
-                                    {pendingAlerts.length === 0 ? (
-                                        <div className="dash-empty">{text.noAlerts}</div>
-                                    ) : (
-                                        <div className="dash-alert-list">
-                                            {pendingAlerts.slice(0, 20).map(renderAlertItem)}
-                                        </div>
-                                    )}
-                                </section>
-                                </div>
-                            )}
-
-                            {activeView === "report" && (
-                                <div className="dash-view">
-                                <ReportPanel
-                                    token={context?.token}
-                                    lang={lang}
-                                    classes={classes}
-                                />
-                                </div>
-                            )}
-
-                            {activeView === "modelkey" && (
-                                <div className="dash-view">
-                                <ModelKeyPanel token={context?.token} lang={lang} />
-                                </div>
-                            )}
-
-                            {activeView === "classes" && isAdmin && (
-                                <div className="dash-view">
-                                    <ClassManagerPanel
-                                        token={context?.token}
-                                        lang={lang}
-                                        classes={classes}
-                                        onChanged={(next) => {
-                                            setClasses(next);
-                                            if (topicClass && !next.includes(topicClass)) {
-                                                setTopicClass("");
-                                            }
-                                            if (
-                                                highlightClass &&
-                                                !next.includes(highlightClass)
-                                            ) {
-                                                setHighlightClass("");
-                                            }
-                                        }}
-                                    />
-                                </div>
-                            )}
-
-                            {activeView === "teachers" && isAdmin && (
-                                <div className="dash-view">
-                                    <section className="dash-card dash-teachers">
-                                        <div className="dash-card-head">
-                                            <h2>{text.teachersTitle}</h2>
-                                            <span>{text.teachersHint}</span>
-                                        </div>
-                                        <div className="dash-class-catalog">
-                                            <span>{text.classCatalog}:</span>
-                                            {classes.length === 0 ? (
-                                                <span className="dash-class-empty">
-                                                    {text.classCatalogEmpty}
-                                                </span>
-                                            ) : (
-                                                classes.map((name) => (
-                                                    <span className="dash-tag" key={name}>
-                                                        {name}
-                                                    </span>
-                                                ))
-                                            )}
-                                        </div>
-                                        {teacherError && (
-                                            <div className="dash-error" role="alert">
-                                                {teacherError}
-                                            </div>
-                                        )}
-                                        {teacherNotice && (
-                                            <span className="dash-notice">
-                                                {teacherNotice}
-                                            </span>
-                                        )}
-                                        {teachers.length === 0 ? (
-                                            <div className="dash-empty">
-                                                {text.teachersEmpty}
-                                            </div>
-                                        ) : (
-                                            <div className="dash-teacher-list">
-                                                {teachers.map((teacher) => {
-                                                    const name = `${teacher.firstName || ""} ${teacher.lastName || ""}`.trim();
-                                                    return (
-                                                        <div
-                                                            className="dash-teacher-row"
-                                                            key={teacher.id}
-                                                        >
-                                                            <div className="dash-teacher-who">
-                                                                <strong>
-                                                                    {teacher.username}
-                                                                </strong>
-                                                                {name && (
-                                                                    <span>{name}</span>
-                                                                )}
-                                                                <span className="dash-teacher-assigned">
-                                                                    {teacher.classes.length
-                                                                        ? `${text.teachersAssigned}: ${teacher.classes.join(", ")}`
-                                                                        : text.teachersNone}
-                                                                </span>
-                                                            </div>
-                                                            <input
-                                                                type="text"
-                                                                className="dash-teacher-input"
-                                                                aria-label={`${text.classLabel} · ${teacher.username}`}
-                                                                placeholder={
-                                                                    text.teachersClassPh
-                                                                }
-                                                                value={
-                                                                    teacherDrafts[
-                                                                        teacher.id
-                                                                    ] || ""
-                                                                }
-                                                                onChange={(e) =>
-                                                                    setTeacherDrafts(
-                                                                        (prev) => ({
-                                                                            ...prev,
-                                                                            [teacher.id]:
-                                                                                e.target
-                                                                                    .value,
-                                                                        })
-                                                                    )
-                                                                }
-                                                            />
-                                                            <button
-                                                                type="button"
-                                                                className="btn-chip"
-                                                                disabled={
-                                                                    busyTeacher ===
-                                                                    teacher.id
-                                                                }
-                                                                onClick={() =>
-                                                                    saveTeacherClasses(
-                                                                        teacher
-                                                                    )
-                                                                }
-                                                            >
-                                                                {busyTeacher ===
-                                                                teacher.id
-                                                                    ? text.teachersSaving
-                                                                    : text.teachersSave}
-                                                            </button>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        )}
-                                    </section>
-                                </div>
-                            )}
-
+                            </div>
                         </div>
                     </div>
                 </>

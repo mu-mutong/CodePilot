@@ -87,6 +87,18 @@ test.describe("dashboard navigation and weekly report", () => {
         );
         await expect(page.locator(".dash-nav-item[data-view='classes']")).toHaveCount(0);
         await expect(page.locator(".dash-trends")).toBeVisible();
+
+        /* 总览聚合完整概览卡片；教师看不到教师与班级 */
+        await expect(page.locator(".dash-view .dash-highlights")).toBeVisible();
+        await expect(page.locator(".dash-view .dash-topics")).toBeVisible();
+        await expect(page.locator(".dash-view .dash-alerts")).toBeVisible();
+        await expect(
+            page.locator(".dash-view h2").filter({ hasText: /活跃用户|Active users/ }).first()
+        ).toBeVisible();
+        await expect(
+            page.locator(".dash-view h2").filter({ hasText: /回答类型分布|Answer types/ }).first()
+        ).toBeVisible();
+        await expect(page.locator(".dash-view .dash-teachers")).toHaveCount(0);
     });
 
     test("admin sees admin-only panels in the left nav", async ({ page }) => {
@@ -96,6 +108,8 @@ test.describe("dashboard navigation and weekly report", () => {
 
         await expect(page.locator(".dash-nav-item[data-view='classes']")).toBeVisible();
         await expect(page.locator(".dash-nav-item[data-view='teachers']")).toBeVisible();
+        /* 管理员总览末尾额外展示教师与班级卡片 */
+        await expect(page.locator(".dash-view .dash-teachers")).toBeVisible();
 
         await page.locator(".dash-nav-item[data-view='classes']").click();
         await expect(page).toHaveURL(/view=classes/);

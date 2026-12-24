@@ -1153,17 +1153,6 @@
     width: auto;
 }
 
-/* ---------- 总览：预警摘要 ---------- */
-.dash-root .dash-overview-alerts .dash-card-head {
-    align-items: center;
-}
-
-.dash-root .dash-overview-more {
-    margin-top: 10px;
-    display: flex;
-    justify-content: flex-end;
-}
-
 /* ---------- 教学周报：可视化预览 ---------- */
 .dash-root .dash-report-preview {
     margin-top: 14px;

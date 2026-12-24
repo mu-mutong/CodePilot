@@ -162,7 +162,7 @@ The system does not hand out a complete corrected program; this is part of the t
   \item Administrators sign in through the Teacher portal as well and see the same link, but across the whole school.
   \item Students do not see the link, and visiting \code{/dashboard} directly as a student is refused.
   \item The dashboard header has ``Refresh'' and ``Export CSV'' buttons.
-  \item \textbf{Left feature nav.} The dashboard opens on ``Overview'' (KPIs, usage trend and pending-alert summary); the remaining panels are grouped on the left as ``Teaching analytics / Alerts / Reports / Settings'', and clicking one expands it on the right. The current panel is kept in the URL (\code{?view=}), so a refresh stays on the same panel. Teachers do not see the administrator-only ``Class management'' and ``Teachers \& classes'' panels.
+  \item \textbf{Left feature nav.} The dashboard opens on ``Overview'': KPIs, usage trend, active users and answer types, high \& low answers and frequent topics, and sensitive alerts (plus Teachers \& classes for administrators) are stacked on the right; the remaining panels are grouped on the left as ``Teaching analytics / Alerts / Reports / Settings'', and clicking one expands it on the right. The current panel is kept in the URL (\code{?view=}), so a refresh stays on the same panel. Teachers do not see the administrator-only ``Class management'' and ``Teachers \& classes'' panels.
   \item A teacher sees only students whose class is among the classes assigned by an administrator. With no class assigned yet, the panels show zero values and empty lists --- ask an administrator to assign classes first.
 \end{itemize}
 
@@ -173,7 +173,7 @@ The system does not hand out a complete corrected program; this is part of the t
 \begin{itemize}
   \item \textbf{Key performance indicators:} total answers (records in \code{responses} in scope), active students (at least one answer), rated answers (with a star rating) and pending alerts (unhandled alerts, with the high-risk count).
   \item \textbf{Usage trend:} two lines for daily answers and active students, with totals for the selected range and percentage change against the previous equal-length period; weekly / monthly, custom dates and class can be selected.
-  \item \textbf{Pending-alert summary:} the latest 3 pending alerts; click ``View all'' to open the Alerts panel.
+  \item \textbf{Embedded cards:} Overview also embeds the Active users, Answer types, High \& low answers, Frequent topics and full alert list cards (plus ``Teachers \& classes'' for administrators) with the same controls as their standalone panels; open a standalone panel from the left to focus on one part.
 \end{itemize}
 
 \textbf{Active users and answer types (Teaching analytics)}
