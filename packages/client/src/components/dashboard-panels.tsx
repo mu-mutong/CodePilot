@@ -1123,12 +1123,361 @@ export const ReportPanel = ({
                 </div>
             )}
             {data && markdown && (
-                <div className="dash-report-preview">
-                    <span className="dash-topic-summary">{t.preview}</span>
-                    <pre>{markdown.slice(0, 2500)}</pre>
-                </div>
+                <ReportPreview report={data} lang={lang} onDownload={download} />
             )}
         </section>
+    );
+};
+
+/* ==========================================================================
+ *  教学周报可视化预览：只展示精选内容，完整明细通过 Markdown 导出
+ * ========================================================================== */
+const ReportPreview = ({
+    report,
+    lang,
+    onDownload,
+}: {
+    report: WeeklyReportData;
+    lang: Lang;
+    onDownload: () => void;
+}) => {
+    const zh = lang !== "en";
+    const s = report.summary;
+    const buckets = report.buckets || ({} as Record<EntryBucket, number>);
+    const bucketKeys: EntryBucket[] = ["ask", "read", "diag", "other"];
+    const bucketLabel: Record<EntryBucket, string> = zh
+        ? {
+              ask: "概念问答",
+              read: "代码理解",
+              diag: "错误诊断",
+              other: "其他类型",
+          }
+        : {
+              ask: "Concept Q&A",
+              read: "Code Reading",
+              diag: "Error Diagnosis",
+              other: "Other",
+          };
+    const maxBucket = Math.max(
+        1,
+        ...bucketKeys.map((k) => Number(buckets[k]) || 0)
+    );
+    const days = report.days || [];
+    const responseLine = buildPolyline(
+        days.map((d) => Number(d.responses) || 0),
+        320,
+        96
+    );
+    const highItems = report.highlights?.high || [];
+    const lowItems = report.highlights?.low || [];
+    const alerts = report.alerts || [];
+    const topics = report.topics?.topics || [];
+    const maxTopic = Math.max(1, ...topics.map((t) => Number(t.count) || 0));
+    const generatedAt = report.generatedAt
+        ? new Date(report.generatedAt).toLocaleString(
+              zh ? "zh-CN" : "en-US",
+              { hour: "2-digit", minute: "2-digit" }
+          )
+        : "";
+    const shortTime = (value?: string) =>
+        value
+            ? new Date(value).toLocaleDateString(zh ? "zh-CN" : "en-US")
+            : "";
+
+    return (
+        <div className="dash-report-preview">
+            <div className="rp-hero">
+                <div>
+                    <h3>
+                        {zh ? "CodePilot 教学周报" : "CodePilot Weekly Teaching Report"}
+                    </h3>
+                    <p>
+                        {report.range.from} ~ {report.range.to} ·{" "}
+                        {report.class || (zh ? "全部班级" : "All classes")}
+                    </p>
+                </div>
+                <div className="rp-hero-meta">
+                    <span className="rp-hero-chip">
+                        {zh ? "回答" : "Answers"} {s.total}
+                    </span>
+                    <span className="rp-hero-chip">
+                        {zh ? "活跃学生" : "Active"} {s.activeStudents}
+                    </span>
+                    {generatedAt && (
+                        <span className="rp-hero-chip">
+                            {zh ? "生成于" : "Generated"} {generatedAt}
+                        </span>
+                    )}
+                </div>
+            </div>
+
+            <div className="rp-kpis">
+                <div className="rp-kpi">
+                    <span>{zh ? "回答总数" : "Total answers"}</span>
+                    <strong>{s.total}</strong>
+                    <em>
+                        {zh ? "活跃学生" : "Active students"} {s.activeStudents}
+                    </em>
+                </div>
+                <div className="rp-kpi">
+                    <span>{zh ? "平均评分" : "Average rating"}</span>
+                    <strong>{s.avgRating}</strong>
+                    <em>
+                        {s.rated} {zh ? "条已评分" : "rated"}
+                    </em>
+                </div>
+                <div className="rp-kpi">
+                    <span>{zh ? "高分 / 低分" : "High / low rated"}</span>
+                    <strong>
+                        {s.high} / {s.low}
+                    </strong>
+                    <em>{zh ? "4-5 星 / 1-2 星" : "4-5 stars / 1-2 stars"}</em>
+                </div>
+                <div className="rp-kpi">
+                    <span>{zh ? "待处理预警" : "Pending alerts"}</span>
+                    <strong>{s.pendingAlerts}</strong>
+                    <em>
+                        {zh ? "高优先级" : "High priority"} {s.highAlerts}
+                    </em>
+                </div>
+            </div>
+
+            <div className="rp-grid">
+                <section className="rp-section">
+                    <h4>
+                        {zh ? "回答类型分布" : "Answer types"}
+                        <span>{zh ? "全部入口" : "All entries"}</span>
+                    </h4>
+                    <div className="rp-bars">
+                        {bucketKeys.map((key, index) => {
+                            const value = Number(buckets[key]) || 0;
+                            return (
+                                <div className="rp-bar-row" key={key}>
+                                    <span>{bucketLabel[key]}</span>
+                                    <span className="rp-bar-track">
+                                        <span
+                                            className={
+                                                "rp-bar-fill" +
+                                                (index === 1
+                                                    ? " is-teal"
+                                                    : index === 2
+                                                    ? " is-amber"
+                                                    : index === 3
+                                                    ? " is-violet"
+                                                    : "")
+                                            }
+                                            style={{
+                                                width: `${Math.max(
+                                                    3,
+                                                    (value / maxBucket) * 100
+                                                )}%`,
+                                            }}
+                                        />
+                                    </span>
+                                    <b>{value}</b>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </section>
+
+                <section className="rp-section">
+                    <h4>
+                        {zh ? "每日趋势" : "Daily trend"}
+                        <span>{zh ? "回答数" : "Answers"}</span>
+                    </h4>
+                    {days.length > 0 ? (
+                        <div className="rp-trend">
+                            <svg
+                                viewBox="0 0 320 96"
+                                role="img"
+                                aria-label={zh ? "每日趋势" : "Daily trend"}
+                                preserveAspectRatio="none"
+                            >
+                                <polyline
+                                    className="dash-trend-line is-responses"
+                                    fill="none"
+                                    points={responseLine}
+                                />
+                            </svg>
+                            <div className="rp-trend-axis">
+                                <span>{days[0]?.date || ""}</span>
+                                <span>
+                                    {days[days.length - 1]?.date || ""}
+                                </span>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="rp-empty">
+                            {zh ? "该时间段暂无数据" : "No data in this range"}
+                        </div>
+                    )}
+                </section>
+
+                <section className="rp-section">
+                    <h4>
+                        {zh ? "活跃学生 Top 5" : "Top 5 active students"}
+                        <span>{zh ? "按回答数" : "By answers"}</span>
+                    </h4>
+                    {report.topStudents && report.topStudents.length > 0 ? (
+                        <div className="rp-list">
+                            {report.topStudents.slice(0, 5).map((st, i) => (
+                                <div className="rp-list-row" key={i}>
+                                    <span className="rp-list-rank">{i + 1}</span>
+                                    <strong>
+                                        {st.username || st.name || "—"}
+                                    </strong>
+                                    {st.className && (
+                                        <span className="rp-list-code">
+                                            {st.className}
+                                        </span>
+                                    )}
+                                    <span className="rp-list-count">
+                                        {st.count} {zh ? "条回答" : "answers"}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <div className="rp-empty">
+                            {zh ? "暂无活跃学生" : "No active students"}
+                        </div>
+                    )}
+                </section>
+
+                {(highItems.length > 0 || lowItems.length > 0) && (
+                    <section className="rp-section">
+                        <h4>
+                            {zh ? "高分 / 低分精选" : "Selected rated answers"}
+                            <span>
+                                {zh ? "最多各 2 条" : "Up to 2 each"}
+                            </span>
+                        </h4>
+                        <div className="rp-hl">
+                            {highItems.slice(0, 2).map((item, i) => (
+                                <div className="rp-hl-item" key={`h-${i}`}>
+                                    <div className="rp-hl-head">
+                                        <span className="rp-hl-score">
+                                            ★ {item.rating}
+                                        </span>
+                                        <span>
+                                            {item.username || "—"}
+                                            {item.className
+                                                ? ` · ${item.className}`
+                                                : ""}
+                                        </span>
+                                    </div>
+                                    <div className="rp-hl-q">
+                                        {item.question || "—"}
+                                    </div>
+                                    {item.reason && (
+                                        <div className="rp-hl-comment">
+                                            “{item.reason}”
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                            {lowItems.slice(0, 2).map((item, i) => (
+                                <div className="rp-hl-item" key={`l-${i}`}>
+                                    <div className="rp-hl-head">
+                                        <span className="rp-hl-score is-low">
+                                            ★ {item.rating}
+                                        </span>
+                                        <span>
+                                            {item.username || "—"}
+                                            {item.className
+                                                ? ` · ${item.className}`
+                                                : ""}
+                                        </span>
+                                    </div>
+                                    <div className="rp-hl-q">
+                                        {item.question || "—"}
+                                    </div>
+                                    {item.reason && (
+                                        <div className="rp-hl-comment">
+                                            “{item.reason}”
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+                )}
+
+                {alerts.length > 0 && (
+                    <section className="rp-section">
+                        <h4>
+                            {zh ? "待处理预警" : "Pending alerts"}
+                            <span>
+                                {alerts.length} {zh ? "条" : "items"}
+                            </span>
+                        </h4>
+                        <div className="rp-list">
+                            {alerts.slice(0, 3).map((a, i) => (
+                                <div className="rp-alert" key={i}>
+                                    <div className="rp-alert-head">
+                                        <span className="rp-tag is-amber">
+                                            {a.category || a.entry || "—"}
+                                        </span>
+                                        <span>
+                                            {a.username || a.userName || "—"}
+                                        </span>
+                                        <span>{shortTime(a.time)}</span>
+                                    </div>
+                                    <div className="rp-alert-q">
+                                        {a.question || "—"}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+                )}
+
+                {topics.length > 0 && (
+                    <section className="rp-section">
+                        <h4>
+                            {zh ? "高频知识点" : "Frequent topics"}
+                            <span>
+                                {report.topics?.totalQuestions || 0}{" "}
+                                {zh ? "条提问" : "questions"}
+                            </span>
+                        </h4>
+                        <div className="rp-bars">
+                            {topics.slice(0, 5).map((topic, i) => (
+                                <div className="rp-bar-row" key={i}>
+                                    <span title={topic.name}>{topic.name}</span>
+                                    <span className="rp-bar-track">
+                                        <span
+                                            className="rp-bar-fill is-violet"
+                                            style={{
+                                                width: `${Math.max(
+                                                    3,
+                                                    ((Number(topic.count) || 0) /
+                                                        maxTopic) *
+                                                        100
+                                                )}%`,
+                                            }}
+                                        />
+                                    </span>
+                                    <b>{Number(topic.count) || 0}</b>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+                )}
+            </div>
+
+            <div className="rp-foot">
+                <span>
+                    {zh
+                        ? "以上为周报精选内容；完整明细（全部高亮与预警、表格与全部知识点）请导出 Markdown 查看。"
+                        : "This is a curated preview; export the Markdown for the complete details (all highlights, alerts, tables and topics)."}
+                </span>
+                <button type="button" className="btn-chip" onClick={onDownload}>
+                    {zh ? "导出完整 Markdown" : "Export full Markdown"}
+                </button>
+            </div>
+        </div>
     );
 };
 

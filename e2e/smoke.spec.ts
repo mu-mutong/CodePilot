@@ -51,14 +51,15 @@ test.describe("login and sign-up", () => {
         await expect(page).toHaveURL(/\/dashboard$/);
         await expect(
             page
-                .locator("text=个人大模型 API Key")
-                .or(page.locator("text=Personal model API key"))
-                .first()
-        ).toBeVisible();
-        await expect(
-            page
                 .locator("text=使用趋势")
                 .or(page.locator("text=Usage trend"))
+                .first()
+        ).toBeVisible();
+        await page.locator('.dash-nav-item[data-view="modelkey"]').click();
+        await expect(
+            page
+                .locator("text=个人大模型 API Key")
+                .or(page.locator("text=Personal model API key"))
                 .first()
         ).toBeVisible();
     });

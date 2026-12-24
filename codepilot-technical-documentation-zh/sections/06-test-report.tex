@@ -13,11 +13,11 @@
 \tabhead{项目} & \tabhead{内容} \\
 \midrule
 \endhead
-测试日期 & 2026 年 12 月 22 日 \\
-测试版本 & \code{main} 分支最新提交（新增个人 API Key、班级实体、导出含回复正文、趋势/下钻/周报、知识点编辑、预警筛选、学生档案与收藏、共享限流与指标、部署样例） \\
+测试日期 & 2026 年 12 月 25 日 \\
+测试版本 & \code{main} 分支最新提交（新增看板左侧功能列、单面板视图、独立浅色主题与教学周报可视化预览） \\
 测试范围 & 服务端与客户端单元测试、类型检查、生产构建、密钥扫描、接口级检查、浏览器端到端检查与性能测量。 \\
 测试环境 & Windows（win32）；Node.js v22.23.4；Chrome（无头）；MongoDB 8.2；DeepSeek API。 \\
-总体结论 & 全部自动化检查通过（服务端 37/37、客户端 26/26、接口检查 29/29、浏览器检查 72/72、Playwright 冒烟 4/4、CI 任务 5/5）。 \\
+总体结论 & 全部自动化检查通过（服务端 37/37、客户端 31/31、接口检查 29/29、浏览器检查 72/72、Playwright 端到端 6/6、CI 任务 5/5）。 \\
 \bottomrule
 \end{longtable}
 
@@ -57,7 +57,7 @@
 \bottomrule
 \end{longtable}
 
-\subsubsection{客户端（26 项，全部通过）}
+\subsubsection{客户端（31 项，全部通过）}
 
 \begin{longtable}{@{}p{4.8cm}p{1.6cm}p{8.8cm}@{}}
 \toprule
@@ -73,7 +73,8 @@
 \code{tests/export.test.ts} & 4 & Markdown 导出、搜索匹配、轮次合并、文件名处理。 \\
 \code{tests/\allowbreak dashboard-utils.test.ts} & 9 & 类型合并、看板 CSV、高分低分 CSV（含回复正文与批注列）、周报 Markdown、较上期百分比、时间范围预设与校验、知识点占比条宽度。 \\
 \code{tests/question-hint.test.ts} & 3 & 提问提示：空 / 过短、偏题与敏感词识别、正常编程问题不提示。 \\
-\textbf{合计} & \textbf{26} & \textbf{26 通过 / 0 失败} \\
+\code{tests/dashboard-nav.test.ts} & 5 & 看板左侧导航：视图参数校验与回退、视图 id 唯一性、按角色隐藏仅管理员面板、教师访问管理员视图回退总览、面板名称查询。 \\
+\textbf{合计} & \textbf{31} & \textbf{31 通过 / 0 失败} \\
 \bottomrule
 \end{longtable}
 
@@ -81,7 +82,7 @@
 
 \begin{lstlisting}[style=base]
 # server: tests 37, pass 37, fail 0
-# client: tests 26, pass 26, fail 0
+# client: tests 31, pass 31, fail 0
 \end{lstlisting}
 
 \begin{figure}[H]
@@ -106,13 +107,13 @@
 客户端类型检查 & \code{npx tsc --noEmit -p packages/client/tsconfig.json} & 通过 \\
 客户端生产构建 & \code{npm run build --workspace client} & 通过 \\
 密钥扫描 & \code{npm run check:secrets} & 通过（无疑似密钥） \\
-ESLint & \code{npm run lint} & 通过（0 error，历史遗留 149 条 warning） \\
+ESLint & \code{npm run lint} & 通过（0 error，历史遗留 148 条 warning） \\
 服务端覆盖率 & \code{npm run test:coverage --workspace server} & 通过（语句 81.77\%，分支 76.09\%，函数 73.60\%） \\
 CI 任务 & \code{.github/workflows/ci.yml} & 5 个任务（secrets / lint / server / client / e2e）配置完整 \\
 \bottomrule
 \end{longtable}
 
-客户端生产构建产物大小（2026 年 12 月 22 日实测）：
+客户端生产构建产物大小（2026 年 12 月 25 日实测）：
 
 \begin{longtable}{@{}p{6.4cm}p{3.0cm}p{5.8cm}@{}}
 \toprule
@@ -124,8 +125,8 @@ CI 任务 & \code{.github/workflows/ci.yml} & 5 个任务（secrets / lint / ser
 \midrule
 \endhead
 \code{dist/index.html} & 0.57 KiB & --- \\
-\code{dist/assets/index.*.css} & 75.30 KiB & 13.97 KiB \\
-\code{dist/assets/index.*.js}（主包） & 406.08 KiB & 117.43 KiB \\
+\code{dist/assets/index.*.css} & 97.99 KiB & 17.50 KiB \\
+\code{dist/assets/index.*.js}（主包） & 417.63 KiB & 120.06 KiB \\
 \code{dist/assets/code-editor.*.js}（按需加载） & 429.75 KiB & 140.79 KiB \\
 \bottomrule
 \end{longtable}
@@ -134,7 +135,7 @@ CI 任务 & \code{.github/workflows/ci.yml} & 5 个任务（secrets / lint / ser
 
 \subsection{浏览器端到端检查}
 
-各功能轮次共执行 72 项浏览器检查，全部通过；新增功能另以 Playwright 编写 4 项冒烟用例（可重复运行并纳入 CI），全部通过。最新接口级断言为 29 项。
+各功能轮次共执行 72 项浏览器检查，全部通过；新增功能另以 Playwright 编写 6 项用例（4 项冒烟、2 项看板导航与周报，可重复运行并纳入 CI），全部通过。最新接口级断言为 29 项。
 
 \begin{longtable}{@{}p{3.2cm}p{1.4cm}p{8.6cm}p{1.8cm}@{}}
 \toprule
@@ -152,8 +153,9 @@ CI 任务 & \code{.github/workflows/ci.yml} & 5 个任务（secrets / lint / ser
 CodeMirror 编辑器 & 3 & 编辑器按需加载与占位、C 语法高亮与行号、受控内容同步。 & 3/3 \\
 高频提问知识点 & 15 & 默认每周范围、切换每月、自定义 8 月范围与种子提问精确匹配、重新提炼、非法日期提示、失败重试回到上次有效范围、知识点文本不含原提问、390\,px 移动端布局。 & 15/15 \\
 角色、班级与高分低分 & 25 & 学生 / 教师门户切换与不匹配提示、学生班级字段、教师注册、管理员分配班级、教师看板限定已分配班级、越权班级被拒绝、高分低分卡片按范围与班级筛选、导出全部、知识点按班级筛选、退出登录返回登录页、仅管理员可见的教师卡片。 & 25/25 \\
-新增功能冒烟（Playwright） & 4 & 登录页控件、学生注册选班进入工作区、教师注册进入看板并显示个人 Key 卡片与趋势卡片、学生输入敏感词触发提示。 & 4/4 \\
-\textbf{合计} & \textbf{76} & & \textbf{76/76} \\
+新增功能冒烟（Playwright） & 4 & 登录页控件、学生注册选班进入工作区、教师注册进入看板并显示趋势与个人 Key 面板、学生输入敏感词触发提示。 & 4/4 \\
+看板导航与周报（Playwright） & 2 & 教师左侧导航切换、管理员面板隐藏与回退总览、教学周报可视化预览与完整 Markdown 导出、管理员可见班级与教师面板。 & 2/2 \\
+\textbf{合计} & \textbf{78} & & \textbf{78/78} \\
 \bottomrule
 \end{longtable}
 
@@ -268,8 +270,8 @@ ISS-09 & 低 & 教学周报仅支持页面预览与 Markdown 下载，未提供 
 \begin{itemize}
   \item \textbf{功能性。}三个入口的生成、停止、重试、追问、评分、复制以及历史搜索 / 分页 / 导出 / 删除均通过浏览器检查；工作区导航中的退出登录可用。
   \item \textbf{角色与班级。}学生与教师门户、学生班级必填、门户不匹配提示、管理员班级分配与教师班级范围在接口与浏览器两个层面均得到验证。
-  \item \textbf{看板。}KPI、类型分布、高分与低分回答（含回复正文展示、教师批注、范围与班级筛选、导出全部）、高频提问知识点（含编辑、置顶、合并与手动添加）、预警筛选与导出、趋势 / 学生明细 / 周报、班级管理、个人 API Key 卡片与 CSV 导出均已验证。
-  \item \textbf{质量。}服务端 37 项与客户端 26 项单元测试全部通过；Playwright 冒烟 4/4 通过；类型检查、构建、ESLint（0 error）与密钥扫描通过；五个 CI 任务配置完整。
+  \item \textbf{看板。}左侧功能列分组导航与单面板视图、总览（KPI、使用趋势、预警摘要）、类型分布、高分与低分回答（含回复正文展示、教师批注、范围与班级筛选、导出全部）、高频提问知识点（含编辑、置顶、合并与手动添加）、预警筛选与导出、学生分析、教学周报可视化预览与完整 Markdown 导出、班级管理、个人 API Key 与 CSV 导出均已验证。
+  \item \textbf{质量。}服务端 37 项与客户端 31 项单元测试全部通过；Playwright 端到端 6/6 通过（冒烟 4 项 + 看板导航与周报 2 项）；类型检查、构建、ESLint（0 error）与密钥扫描通过；五个 CI 任务配置完整。
   \item \textbf{性能。}流式首字与整轮耗时在 0.43--3.66 秒区间，满足课堂交互需要；编辑器分包避免首屏开销。
   \item \textbf{安全性。}认证、门户匹配、班级范围强制、归属校验、类型白名单、频率限制、请求体限制与密钥扫描均已验证。
   \item \textbf{交付建议。}当前版本可部署用于课堂教学与后续数据采集；多实例部署需设置 \code{RATE\_\allowbreak LIMIT\_\allowbreak SHARED=1} 与 Nginx 会话粘性，其余低严重度项可在后续轮次改进。

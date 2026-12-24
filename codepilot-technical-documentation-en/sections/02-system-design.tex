@@ -56,9 +56,10 @@ CodePilot/
 |   |   |   |-- components/learning-panel.tsx        # student learning profile and bookmarks
 |   |   |   |-- components/question-hint.ts          # instant question quality hint
 |   |   |   |-- components/dashboard-utils.ts        # pure dashboard helpers, CSV, date ranges, weekly report
+|   |   |   |-- components/dashboard-nav.ts          # dashboard left-nav groups and role filtering
 |   |   |   |-- i18n/{dictionary.ts,index.tsx}       # bilingual dictionary and context
 |   |   |   |-- routes/                              # login (student/teacher portal), home, dashboard, analyze, summary, response
-|   |   |   `-- styles/                              # codepilot.css, admin.css, extras.css
+|   |   |   `-- styles/                              # codepilot.css, admin.css, extras.css, dashboard.css
 |   |   `-- tests/                                   # client unit tests
 |   `-- server/                      # Express + Socket.IO + TypeScript
 |       |-- server.ts                # entry, middleware, routes, /metrics, health check, graceful shutdown
@@ -156,7 +157,7 @@ App entry & \code{main.tsx} & Routes, \code{RequireAuth} guard, periodic session
 Workspace & \code{components/\allowbreak codepilot-\allowbreak assistant.tsx} & Entry switching, streaming rounds, stop/retry, follow-ups, ratings, history search/pagination/export/delete, keyboard access, top-right dashboard link (admin or teacher) and sign-out button. \\
 Navigation & \code{components/navigation.tsx} & Shared layout navigation: language switch, dashboard link for staff roles and the sign-out action (clear session, disconnect socket, go to \code{/login}). \\
 Widgets and helpers & \code{components/\allowbreak codepilot/\allowbreak \{widgets,\allowbreak history,\allowbreak text,\allowbreak export,\allowbreak code,\allowbreak code-editor,\allowbreak clipboard,\allowbreak types\}} & Answer cards, history-to-round conversion, text escaping and rendering, Markdown export, CodeMirror wrapper and clipboard helper. \\
-Dashboard & \code{components/\allowbreak admin-\allowbreak dashboard.tsx}, \code{dashboard-utils.ts} & KPIs, active users, type mix, high/low-rated answers card (range and class filters, export), frequent-topic card (class filter), alert handling, teacher class card (admin) and CSV export. \\
+Dashboard & \code{components/\allowbreak admin-\allowbreak dashboard.tsx}, \code{dashboard-utils.ts}, \code{dashboard-nav.ts} & Left feature nav (groups, role filtering, \code{?view=} state) with single-panel views: overview, student analysis, active users, answer types, high/low answers, frequent topics, alerts, weekly report, personal key, class management (admin) and teachers \& classes (admin); \code{styles/dashboard.css} provides a dedicated light theme. \\
 i18n & \code{i18n/\allowbreak \{dictionary,\allowbreak index\}.tsx} & Chinese/English dictionaries, \code{LangProvider}, \code{useLang} and \code{localStorage} persistence. \\
 API wrappers & \code{api/\{api,admin-api,socket\}.ts} & REST requests (login/sign-up with portal and class, highlights, classes, teachers, class assignment) and Socket.IO connection. \\
 Pages & \code{routes/\allowbreak \{login-page,\allowbreak home-page,\allowbreak dashboard-page,\allowbreak analyze-page,\allowbreak summary-page,\allowbreak response-page\}.tsx} & Login/sign-up with the student/teacher portal switch, workspace, dashboard and admin research pages. \\

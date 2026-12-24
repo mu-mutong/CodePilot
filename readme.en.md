@@ -26,15 +26,15 @@ All three entries support **in-card follow-ups**: a follow-up is grouped with it
 - Code cards, pseudocode cards and the "code asked about" card have a one-click **Copy** button; the quick sample in Code Reading / Error Diagnosis can be sent straight to the editor
 - The code editor is a lazy-loaded, lightweight **CodeMirror 6** (C highlighting, line numbers, bracket matching); it is not part of the initial bundle
 - History supports **keyword search** (questions, answers, code and line notes), **loading older records** (cursor pagination), per-round **Markdown export** and per-round **delete** (together with its follow-ups)
-- Admins and teachers get a **teaching dashboard** (`/dashboard`): active users, answer-type distribution, **high- and low-rated answers** (up to 3 each for 4–5 stars and 1–2 stars, filterable by date range and class, with a one-click export of everything), **frequent question topics** (defaults to the last 7 days; switch to monthly or pick custom start/end dates, and filter by class — AI cleans student questions and distils a few knowledge points, usually around 3 and floating with the data, never showing raw questions), sensitive-question alerts handling and CSV export; admins also get class management (create / rename / delete) and a "Teachers & classes" card to assign classes to teacher accounts. The dashboard also offers a daily usage trend (with previous-period comparison), student drill-down, a one-click weekly report (Markdown download), frequent-topic editing (rename / pin / delete / merge / add), alert level filtering with category counts, and reply-text display plus teacher notes on high/low-rated answers
+- Admins and teachers get a **teaching dashboard** (`/dashboard`): a left feature nav groups panels into Overview / Teaching analytics / Alerts / Reports / Settings and switches a single right-hand panel (Overview by default shows KPIs, usage trend and alert summary; groups live in `dashboard-nav.ts` for easy extension; Class management and Teachers & classes are admin-only). Panels cover active users, answer-type distribution, **high- and low-rated answers** (up to 3 each for 4–5 stars and 1–2 stars, filterable by date range and class, with a one-click export of everything), **frequent question topics** (defaults to the last 7 days; switch to monthly or pick custom start/end dates, and filter by class — AI cleans student questions and distils a few knowledge points, usually around 3 and floating with the data, never showing raw questions), sensitive-question alerts handling and CSV export; admins also get class management (create / rename / delete) and a "Teachers & classes" panel to assign classes to teacher accounts under Settings. The dashboard also offers a daily usage trend (with previous-period comparison), student drill-down, a one-click weekly report (visual curated preview + full Markdown export), frequent-topic editing (rename / pin / delete / merge / add), alert level filtering with category counts, and reply-text display plus teacher notes on high/low-rated answers
 - **Sign out** sits in the top-right corner: it clears the local session, disconnects the socket and returns to the login page, and the server revokes that device's refresh token
 - Keyboard accessible (Enter / Space toggles rounds, entries and suggested follow-ups; star ratings are buttons) and responsive on mobile
 
 ### Accounts and roles (student / teacher / admin)
 
 - The login / sign-up page has a **Student** / **Teacher** switch at the top; signing in through the wrong portal is rejected with a hint to switch (`RoleMismatch`), and the check runs only after the password is verified so role information never leaks to someone guessing passwords
-- Students pick a **class** when signing up: a dropdown lists existing classes (maintained in the admin "Class management" card or created automatically on sign-up) with an "Other class" option for manual entry (required, up to 50 characters); teachers give none and start with no classes — an admin assigns them in the dashboard's "Teachers & classes" card (several classes allowed, separated by commas / semicolons / newlines, up to 20)
-- **Personal model API key**: teachers and administrators can configure their own DeepSeek key in the "Personal model API key" card (AES-256-GCM encrypted, masked preview only, connectivity test and removal); their generation and topic distillation prefer the personal key and fall back to the platform key
+- Students pick a **class** when signing up: a dropdown lists existing classes (maintained in the admin "Settings → Class management" panel or created automatically on sign-up) with an "Other class" option for manual entry (required, up to 50 characters); teachers give none and start with no classes — an admin assigns them in "Settings → Teachers & classes" (several classes allowed, separated by commas / semicolons / newlines, up to 20)
+- **Personal model API key**: teachers and administrators can configure their own DeepSeek key in "Settings → Personal model API key" (AES-256-GCM encrypted, masked preview only, connectivity test and removal); their generation and topic distillation prefer the personal key and fall back to the platform key
 - **Student side**: the workspace left panel shows "My learning profile" (total answers, active days, ratings, frequent types and a 7-day trend) and "My bookmarks" (☆ button under each answer); typing a question gives gentle hints for short, off-topic or sensitive content without blocking submission
 - Dashboard data is narrowed by role: admins see the whole school by default and can switch to one class; teachers only see students in the classes assigned to them (active users, answer types, high/low-rated answers, frequent topics, sensitive alerts), and requesting a class they were not assigned returns 403
 - Admin accounts cannot self-register (sign-up only accepts `student` / `teacher`): register a student or teacher account, then set its `role` to `admin` in the database (or promote it with `POST /api/admin/update-user-role` from an existing admin)
@@ -119,7 +119,7 @@ Two notes:
 | Back end | Express + Socket.IO + TypeScript |
 | Database | MongoDB (Mongoose) |
 | Model | OpenAI Node SDK with `baseURL` pointed at DeepSeek, model `deepseek-flash` |
-| Dashboard | Admin / teacher `/dashboard`: active users, answer types, high- and low-rated answers (filterable, exportable), frequent question topics (DeepSeek-distilled, 10-minute cache), alert handling, CSV export, teacher class assignment |
+| Dashboard | Admin / teacher `/dashboard`: left feature nav groups (Overview / Teaching analytics / Alerts / Reports / Settings) with single-panel views, active users, answer types, high- and low-rated answers (filterable, exportable), frequent question topics (DeepSeek-distilled, 10-minute cache), visual weekly-report preview + Markdown export, alert handling, CSV export, teacher class assignment |
 | Code formatting | clang-format (degrades gracefully when missing) |
 | Code editor | CodeMirror 6 (lazy-loaded, C highlighting / line numbers) |
 | Tests | Node's built-in `node:test` + ts-node (no extra test framework) |
@@ -135,11 +135,13 @@ CodePilot/
 │   │       ├── components/navigation.tsx            # layout nav (dashboard link, sign out)
 │   │       ├── components/admin-dashboard.tsx       # teaching dashboard (highlights, topics, teachers)
 │   │       ├── components/dashboard-utils.ts        # dashboard pure helpers, CSV and date-range utils
+│   │       ├── components/dashboard-nav.ts          # dashboard left-nav groups and role filtering
 │   │       ├── components/lang-switch.tsx           # Chinese / English switch
 │   │       ├── i18n/{dictionary.ts,index.tsx}       # bilingual dictionary + language context
 │   │       ├── routes/login-page.tsx                # login / sign-up (student / teacher portals)
 │   │       ├── routes/dashboard-page.tsx            # /dashboard page (admins and teachers)
 │   │       ├── styles/codepilot.css                 # interface styles
+│   │       ├── styles/dashboard.css                 # dedicated light dashboard theme (.dash-root)
 │   │       └── api/api.ts                           # REST + socket wrappers
 │   └── server/
 │       ├── server.ts                                # entry point, route mounting, process guards

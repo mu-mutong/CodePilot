@@ -56,9 +56,10 @@ CodePilot/
 |   |   |   |-- components/learning-panel.tsx        # student learning profile and bookmarks
 |   |   |   |-- components/question-hint.ts          # instant question quality hint
 |   |   |   |-- components/dashboard-utils.ts        # pure dashboard helpers, CSV, date ranges, weekly report
+|   |   |   |-- components/dashboard-nav.ts          # dashboard left-nav groups and role filtering
 |   |   |   |-- i18n/{dictionary.ts,index.tsx}       # bilingual dictionary and context
 |   |   |   |-- routes/                              # login (student/teacher portal), home, dashboard, analyze, summary, response
-|   |   |   `-- styles/                              # codepilot.css, admin.css, extras.css
+|   |   |   `-- styles/                              # codepilot.css, admin.css, extras.css, dashboard.css
 |   |   `-- tests/                                   # client unit tests
 |   `-- server/                      # Express + Socket.IO + TypeScript
 |       |-- server.ts                # entry, middleware, routes, /metrics, health check, graceful shutdown
@@ -156,7 +157,7 @@ Socket 处理器 & \code{sockets/socket-handler.ts} & 握手认证、类型与�
 工作区 & \code{components/\allowbreak codepilot-\allowbreak assistant.tsx} & 入口切换、流式轮次、停止 / 重试、追问、评分、历史搜索 / 分页 / 导出 / 删除、键盘访问、右上角看板链接（管理员或教师）与退出登录按钮。 \\
 导航 & \code{components/navigation.tsx} & 共享布局导航：语言切换、教学人员角色的看板链接，以及退出登录动作（清理会话、断开 Socket、跳转 \code{/login}）。 \\
 组件与工具 & \code{components/\allowbreak codepilot/\allowbreak \{widgets,\allowbreak history,\allowbreak text,\allowbreak export,\allowbreak code,\allowbreak code-editor,\allowbreak clipboard,\allowbreak types\}} & 回答卡片、历史到轮次的转换、文本转义与渲染、Markdown 导出、CodeMirror 封装与剪贴板工具。 \\
-看板 & \code{components/\allowbreak admin-\allowbreak dashboard.tsx}, \code{dashboard-utils.ts} & KPI、活跃用户、类型分布、高分低分回答卡片（范围与班级筛选、导出）、高频提问卡片（班级筛选）、预警处理、教师班级卡片（管理员）与 CSV 导出。 \\
+看板 & \code{components/\allowbreak admin-\allowbreak dashboard.tsx}, \code{dashboard-utils.ts}, \code{dashboard-nav.ts} & 左侧功能列（分组、按角色过滤、\code{?view=} 视图记录）与单面板视图：总览、学生分析、活跃用户、类型分布、高分低分、高频提问、预警、教学周报、个人 Key、班级管理（管理员）与教师与班级（管理员）；\code{styles/dashboard.css} 提供独立浅色主题。 \\
 国际化 & \code{i18n/\allowbreak \{dictionary,\allowbreak index\}.tsx} & 中英文词典、\code{LangProvider}、\code{useLang} 与 \code{localStorage} 持久化。 \\
 接口封装 & \code{api/\{api,admin-api,socket\}.ts} & REST 请求（带门户与班级的登录 / 注册、高分低分、班级、教师、班级分配）与 Socket.IO 连接。 \\
 页面 & \code{routes/\allowbreak \{login-page,\allowbreak home-page,\allowbreak dashboard-page,\allowbreak analyze-page,\allowbreak summary-page,\allowbreak response-page\}.tsx} & 带学生 / 教师门户切换的登录注册页、工作区、看板与管理端调研页面。 \\
